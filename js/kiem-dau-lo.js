@@ -263,6 +263,7 @@ async function faiTick() {
             for (let m = 1; m <= TOTAL_MACHINES; m++) {
                 let mold = dkKhuonDangChay(date, m, ca);
                 if (!mold) continue;
+                if (typeof dkCoCa === 'function' && !dkCoCa(faiNhom(m).ma, ca)) continue;   // X2 không có ca đêm
                 let cur = nhacCur[`M${m}_${ca}`];
                 let cuaKhuon = faiDsNgay(date).filter(r => parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
                 let coPhieuXoa = Object.values(faiStore[date] || {}).some(r => r && r.daXoa && parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
@@ -307,6 +308,7 @@ async function faiTick() {
             // phiếu của khuôn không còn chạy trên máy -> bỏ qua
             if (r.trangThai === 'cho' && dkKhuonDangChay(date, r.may, ca) && dkKhuonDangChay(date, r.may, ca) !== r.moldId) continue;
             let nhom = faiNhom(r.may).ma;
+            if (typeof dkCoCa === 'function' && !dkCoCa(nhom, ca)) continue;                  // X2 không có ca đêm
             if (r.trangThai === 'cho' && now > (r.taoLuc || 0) + FAI_HAN_PHUT * 60000) {
                 if (await dkNhacGiuCho(date, `FAI_${id}`, now))
                     viec[nhom].cho.push(`  • ${qcTenMay(r.may)} – khuôn ${r.moldId} (${(FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo}, từ ${dkGio(r.taoLuc)})`);
