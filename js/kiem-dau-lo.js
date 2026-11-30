@@ -252,6 +252,7 @@ async function faiTick() {
     try {
         let now = Date.now(), ht = dkCaHienTai(new Date(now)), date = ht.date, ca = ht.ca;
         if (date < (faiCfg.batDau || FAI_BAT_DAU_MAC_DINH)) return;
+        if (typeof dkNgayNghi === 'function' && dkNgayNghi(date)) return;   // ngày nghỉ: không tạo phiếu / không nhắc
         faiNghe(date);
         let ds = await faiDoc(`${FAI_PATH}/${date}`);
         faiStore[date] = ds;

@@ -27,7 +27,10 @@ let dkKhuonTay = {};
 let dkDungMay = {};
 const DK_HAN_PHUT = 30;          // hạn hoàn thành tính từ đầu ca / lúc đổi khuôn / đầu khung giờ / lúc chụp ảnh lỗi
 const DK_TICK_MS = 120000;       // chu kỳ kiểm tra của bộ nhắc
-const DK_TIN_QUA_HAN_PHUT = 180;  // tin chờ quá lâu (máy gửi Zalo tắt) thì bỏ, không gửi muộn
+const DK_TIN_QUA_HAN_PHUT = 180;
+// 30/11/2026 anh Tưởng: ngày nghỉ (không đi làm) -> không nhắc việc QC. 0 = Chủ nhật (theo NGÀY CA: ca đêm tính theo ngày bắt đầu ca)
+const DK_NGAY_NGHI = [0];
+function dkNgayNghi(dateISO) { return DK_NGAY_NGHI.includes(new Date(dateISO + 'T00:00:00').getDay()); }  // tin chờ quá lâu (máy gửi Zalo tắt) thì bỏ, không gửi muộn
 const DK_CAU_NOI_TRE_PHUT = 10;   // quá số phút này không thấy máy gửi Zalo -> cảnh báo trên Tab 6
 
 // Nhóm Zalo theo xưởng (tên xưởng theo cách gọi tại xưởng: Xưởng 1 = M11-M21, Xưởng 2 = M1-M10)
@@ -1005,6 +1008,7 @@ async function dkNhacTick() {
     dkNhacBusy = true;
     try {
         let now = Date.now(), ht = dkCaHienTai(new Date(now)), date = ht.date, ca = ht.ca;
+        if (dkNgayNghi(date)) return;                                // ngày nghỉ: không nhắc
         let doc = p => db.ref(p).once('value').then(s => s.val() || {});
         let [nhac, checks, t1, t2, act, dungMay] = await Promise.all([
             doc(`${DK_PATH_NHAC}/${date}`), doc(`${DK_PATH_CHECK}/${date}`),
@@ -1141,6 +1145,7 @@ async function qcCauNoiChay(tenMay) {
             if (t.tt !== 'cho' && !ket) continue;
             let ref = db.ref(`${DK_PATH_NHAC}/${date}/gui/${id}`);
             if (now - (t.at || 0) > DK_TIN_QUA_HAN_PHUT * 60000) { await ref.update({ tt: 'qua_han' }); continue; }
+            if (dkNgayNghi(date)) { await ref.update({ tt: 'ngay_nghi' }); continue; }     // tin do máy bản cũ xếp vào ngày nghỉ
             // LƯU Ý Firebase: lần gọi đầu tiên của transaction thường nhận null (dữ liệu chưa có trong bộ nhớ đệm).
             // Phải trả về null (không phải undefined) để Firebase đọc giá trị thật từ máy chủ rồi gọi lại –
             // trả undefined sẽ HỦY transaction, khiến tin nằm mãi ở trạng thái "cho".
