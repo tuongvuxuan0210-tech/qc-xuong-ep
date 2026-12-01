@@ -324,6 +324,13 @@ function inCyc(path, val, labels) {
     let cls = val === 'OK' ? 'ok' : val === 'NG' ? 'ng' : '';
     return `<button type="button" class="in-cyc ${cls}" data-act="cyc" data-path="${path}" title="Bấm để đổi: trống → ✓ → ✗">${val ? labels[val] : '·'}</button>`;
 }
+// Nút 2 trạng thái trống ↔ NG (không có trạng thái OK để bấm) – dùng cho P4 QC đi kiểm:
+// máy đạt thì để trống, không cần bấm; chỉ bấm khi phát hiện lỗi. Lúc hoàn thành vòng,
+// các ô còn trống sẽ được hệ thống tự đánh OK (xem case 'p4AllOk').
+function inCycNg(path, val) {
+    let cls = val === 'NG' ? 'ng' : '';
+    return `<button type="button" class="in-cyc ${cls}" data-act="cycNg" data-path="${path}" title="Đạt thì để trống, không cần bấm. Phát hiện lỗi → bấm để báo NG. Bấm lại để bỏ.">${val === 'NG' ? 'NG' : '·'}</button>`;
+}
 function inInput(path, val, opt) {
     opt = opt || {};
     let type = opt.type || 'text';
@@ -527,7 +534,7 @@ function inRenderP4() {
     let hdr = inData.p4?.rounds?.[rd] || {};
     let expectedRound = inP4ExpectedRound(rounds);
     let html = `
-    <div class="in-note">QC đi kiểm theo khung giờ cố định mỗi ca (xem các nút giờ bên dưới). Ghi <b>OK</b> hoặc <b>NG</b> cho từng máy. Có 1 ô NG → KẾT QUẢ báo NG → <b>DỪNG MÁY</b> đó, ghi rõ lỗi vào cột Ghi chú.<br>Cột <b>Đổi mã?</b> tự so mã hàng của từng máy với lần kiểm trước (cả ca liền trước). Máy đổi sang mã mới mà <b>không có phiếu Đổi mã hàng (BM-IN-01) đạt</b> cho đúng máy + mã → báo VI PHẠM. Ghi mã hàng đầy đủ, đúng như trên deco (chọn trong danh sách). Vòng đã có kết quả và không còn trong khung giờ hiện tại sẽ tự <b>khóa 🔒</b>, không sửa được nữa.</div>
+    <div class="in-note">QC đi kiểm theo khung giờ cố định mỗi ca (xem các nút giờ bên dưới). Máy số, mã hàng do người thao tác ghi. Các mục kiểm: máy <b>đạt thì để trống, không cần bấm</b> – chỉ <b>bấm NG</b> ở đúng mục khi phát hiện lỗi. Có 1 ô NG → KẾT QUẢ báo NG → <b>DỪNG MÁY</b> đó, ghi rõ lỗi vào cột Ghi chú. Kiểm xong cả vòng, bấm <b>✅ Hoàn thành vòng kiểm</b> ở cuối bảng để hệ thống tự đánh OK cho các máy còn để trống.<br>Cột <b>Đổi mã?</b> tự so mã hàng của từng máy với lần kiểm trước (cả ca liền trước). Máy đổi sang mã mới mà <b>không có phiếu Đổi mã hàng (BM-IN-01) đạt</b> cho đúng máy + mã → báo VI PHẠM. Ghi mã hàng đầy đủ, đúng như trên deco (chọn trong danh sách). Vòng đã có kết quả và không còn trong khung giờ hiện tại sẽ tự <b>khóa 🔒</b>, không sửa được nữa.</div>
     <div class="in-rounds">${rounds.map(x => {
         let rr = inRows(inData.p4?.rounds?.[x]?.rows);
         let done = rr.some(([, r]) => inP4Calc(r) !== ''), ng = rr.some(([, r]) => inP4Calc(r) === 'NG');
@@ -552,7 +559,7 @@ function inRenderP4() {
             <td>${inInput(p + '/may', r.may, { cls: 'in-w60' })}</td>
             <td>${inInput(p + '/maHang', r.maHang, { cls: 'in-w140', attr: 'list="inMaHangList" autocomplete="off"' })}</td>
             <td style="min-width:170px">${inP4DoiMaHtml(dm)}</td>
-            ${IN_P4_COLS.map(([k]) => `<td>${inCyc(p + '/' + k, r[k], { OK: 'OK', NG: 'NG' })}</td>`).join('')}
+            ${IN_P4_COLS.map(([k]) => `<td>${inCycNg(p + '/' + k, r[k])}</td>`).join('')}
             <td>${kq === 'OK' ? '<span class="in-tag ok">OK</span>' : kq === 'NG' ? `<span class="in-tag ng">NG</span><div class="small text-danger fw-bold mt-1">DỪNG MÁY</div>` : '—'}</td>
             <td style="min-width:110px">${inP4ImgCell(p, r, rd)}</td>
             <td>${inInput(p + '/ghiChu', r.ghiChu, { cls: 'in-w160' })}</td>
@@ -560,7 +567,7 @@ function inRenderP4() {
     });
     let maList = (typeof dmDeco !== 'undefined' && dmDeco.sp) ? Object.values(dmDeco.sp).filter(Boolean).map(x => `<option value="${inEsc(x.ma_san_pham)}">${inEsc(x.ten_san_pham || '')}</option>`).join('') : '';
     html += `</tbody></table></div><datalist id="inMaHangList">${maList}</datalist>
-    <div class="d-flex gap-2 mt-2"><button type="button" class="in-mini" data-act="p4AllOk">✓ Đánh OK các ô còn trống của vòng này</button></div>`;
+    <div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-3d-emerald px-3" data-act="p4AllOk">✅ Hoàn thành vòng kiểm – tự đánh OK các máy còn để trống</button></div>`;
     return html;
 }
 
@@ -754,6 +761,15 @@ function inOnClick(e) {
             if (m && inGet(path) === 'NG' && inGet(`p3/${m[1]}/qcKy`)) { inWrite(`p3/${m[1]}/qcKy`, null); inToast('Mẫu đầu có mục ✗ – chữ ký QC đã bị hủy, phải ký lại.', true); }
             break;
         }
+        case 'cycNg': {
+            // P4 QC đi kiểm: chỉ 2 trạng thái trống ↔ NG. Máy đạt để trống, không cần bấm OK –
+            // các ô còn trống sẽ được đánh OK tự động khi bấm "Hoàn thành vòng kiểm" (xem 'p4AllOk').
+            let cur = inGet(path);
+            inWrite(path, cur === 'NG' ? null : 'NG');
+            let r4 = path.match(/^p4\/rounds\/([^/]+)\//);
+            if (r4) { let R = inData.p4?.rounds?.[r4[1]] || {}; if (!R.qc) inWrite(`p4/rounds/${r4[1]}/qc`, inUser()); if (!R.gio) inWrite(`p4/rounds/${r4[1]}/gio`, inNowHM()); }
+            break;
+        }
         case 'now': inWrite(path, inNowHM()); break;
         case 'clr': inWrite(path, null); break;
         case 'unsign': if (confirm('Hủy chữ ký này?')) inWrite(path, null); break;
@@ -792,7 +808,12 @@ function inOnClick(e) {
             inP4AddMachines(list); break;
         }
         case 'p4AllOk': {
-            inRows(inData.p4?.rounds?.[inP4Round]?.rows).forEach(([id, r]) => IN_P4_COLS.forEach(([k]) => { if (!r[k]) inWrite(`p4/rounds/${inP4Round}/rows/${id}/${k}`, 'OK'); }));
+            let rd = inP4Round;
+            inRows(inData.p4?.rounds?.[rd]?.rows).forEach(([id, r]) => IN_P4_COLS.forEach(([k]) => { if (!r[k]) inWrite(`p4/rounds/${rd}/rows/${id}/${k}`, 'OK'); }));
+            let R = inData.p4?.rounds?.[rd] || {};
+            if (!R.qc) inWrite(`p4/rounds/${rd}/qc`, inUser());
+            if (!R.gio) inWrite(`p4/rounds/${rd}/gio`, inNowHM());
+            inToast(`✅ Đã hoàn thành vòng ${rd} – các máy còn để trống đã được đánh OK.`);
             break;
         }
         case 'p5FromP4': {
