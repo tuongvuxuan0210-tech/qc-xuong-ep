@@ -1,10 +1,10 @@
 /**
  * QC System - Tab 4: XƯỞNG IN TAMPON – Kiểm tra hàng ngày (Giai đoạn 1 – Cơ bản)
- * Phiếu đang dùng: P2 Cấp mực, P4 QC đi kiểm (khung giờ cố định), Đổi mã hàng BM-IN-01 (in-doi-ma.js). P1 Pha mực, P3 Mẫu đầu, P5 Dừng máy đã bỏ 18/11/2026.
+ * Phiếu đang dùng: P4 QC đi kiểm (khung giờ cố định), OQC kiểm hàng xuất, Đổi mã hàng BM-IN-01 (in-doi-ma.js). P1 Pha mực, P3 Mẫu đầu, P5 Dừng máy đã bỏ 18/11/2026; P2 Cấp mực đã bỏ 02/12/2026.
  *
  * Dữ liệu Firebase: qc_in_store_v1/{YYYY-MM-DD}/{NGAY|DEM}/
  *   p1: (đã bỏ 18/11/2026 – xưởng dùng mực khách hàng pha sẵn, không pha mực; dữ liệu cũ vẫn giữ trên Firebase)
- *   p2: { header: {nguoiCap}, rows: {id: {...}} }           Phiếu cấp mực & châm nước
+ *   p2: (đã bỏ 02/12/2026 – không còn theo dõi phiếu cấp mực riêng trên phần mềm; dữ liệu cũ vẫn giữ trên Firebase)
  *   p3: (đã bỏ 18/11/2026 – kiểm hàng đầu tiên làm ở phiếu Đổi mã hàng BM-IN-01; dữ liệu cũ vẫn giữ)
  *   p4: { rounds: { "08:00": { rows: {id: {...}} } } }      Phiếu QC đi kiểm – khung giờ cố định (IN_ROUNDS, đổi 19/11/2026)
  *   p5: (đã bỏ 18/11/2026 – không dùng phiếu dừng máy trên phần mềm; dữ liệu cũ vẫn giữ trên Firebase)
@@ -304,11 +304,9 @@ function renderTabIn() {
     if (typeof dmSubscribe === 'function') dmSubscribe();
     let s = inSummary();
     let dmMoN = typeof dmSoPhieuMo === 'function' ? dmSoPhieuMo() : 0, dmCxnN = typeof dmSoCxnMo === 'function' ? dmSoCxnMo() : 0;
-    if (inSub === 'p1') inSub = 'p2';   // P1 Pha mực đã bỏ
-    if (inSub === 'p5' || inSub === 'p3') inSub = 'tong'; // P3 Mẫu đầu, P5 Dừng máy đã bỏ
+    if (['p1', 'p2', 'p3', 'p5'].includes(inSub)) inSub = 'tong'; // P1 Pha mực, P2 Cấp mực, P3 Mẫu đầu, P5 Dừng máy đã bỏ
     let subs = [
         ['tong', '📊 Tổng quan ca'],
-        ['p2', `🥤 P2 Cấp mực <span class="badge in-cnt">${s.p2Total}</span>`],
         ['p4', `🚶 P4 QC đi kiểm <span class="badge in-cnt">${s.p4Done}/${s.p4Rounds}</span>`],
         ['oqc', `📦 OQC xưởng in <span class="badge in-cnt">${s.oqcCount}</span>`],
         ['dm', `🔁 Đổi mã hàng (BM-IN-01)${dmMoN ? `<span class="badge bg-warning text-dark ms-1">${dmMoN}</span>` : ''}`],
@@ -318,7 +316,7 @@ function renderTabIn() {
     let nav = `<div class="in-subnav">${subs.map(([k, l]) => `<button type="button" class="in-subbtn ${inSub === k ? 'active' : ''}" data-act="sub" data-v="${k}">${l}</button>`).join('')}</div>`;
     let body = '';
     try {
-        body = ({ tong: inRenderTong, p2: inRenderP2, p4: inRenderP4, oqc: inRenderOqc, qt: inRenderQt,
+        body = ({ tong: inRenderTong, p4: inRenderP4, oqc: inRenderOqc, qt: inRenderQt,
             dm: typeof dmRender === 'function' ? dmRender : inRenderTong, deco: typeof dmRenderDeco === 'function' ? dmRenderDeco : inRenderTong }[inSub] || inRenderTong)(s);
     } catch (e) { console.error(e); body = `<div class="alert alert-danger">Lỗi hiển thị: ${inEsc(e.message)}</div>`; }
     root.innerHTML = nav + `<div class="in-body">${body}</div>`;
@@ -369,16 +367,14 @@ function inRenderTong(s) {
     let kpi = (title, val, sub, tone) => `<div class="in-kpi ${tone || ''}"><div class="in-kpi-t">${title}</div><div class="in-kpi-v">${val}</div><div class="in-kpi-s">${sub || ''}</div></div>`;
     let tone = (bad, warn) => bad ? 'bad' : warn ? 'warn' : 'good';
     let rules = [
-        ['1', 'Ghi nhận đầy đủ mỗi lượt cấp mực', s.p2Total > 0, s.p2Total === 0 ? 'Chưa có lượt cấp mực nào' : `${s.p2Total} lượt cấp mực · mực khách hàng pha sẵn, không pha tại xưởng`],
-        ['2', 'Không tự đổ nước vào mực', s.p4CanNuoc === 0, `${s.p4CanNuoc} lần QC đi kiểm thấy can nước tại máy`],
-        ['3', 'Đổi mã hàng: chỉ chạy đại trà khi phiếu BM-IN-01 đạt', s.dmCho === 0 && s.p4DoiMa.length === 0, [s.dmTotal ? `${s.dmDat}/${s.dmTotal} phiếu đổi mã đã đạt` : 'Chưa có phiếu đổi mã hôm nay', `QC đi kiểm phát hiện ${s.p4DoiMa.length + s.p4DoiMaOk} lần đổi mã: ${s.p4DoiMaOk} có phiếu đạt, ${s.p4DoiMa.length} VI PHẠM`].join(' · ')],
-        ['4', 'Thấy lỗi là dừng máy', s.p4Ng.length === 0, s.p4Ng.length ? `${s.p4Ng.length} lần QC đi kiểm phát hiện NG – kiểm tra đã dừng máy, xử lý` : 'Không có lỗi trong ca'],
-        ['5', 'Ghi phiếu đủ', s.p2Total > 0 && s.p4Done >= s.p4Rounds, `P2 ${s.p2Total} · P4 ${s.p4Done}/${s.p4Rounds} vòng`]
+        ['1', 'Không tự đổ nước vào mực', s.p4CanNuoc === 0, `${s.p4CanNuoc} lần QC đi kiểm thấy can nước tại máy`],
+        ['2', 'Đổi mã hàng: chỉ chạy đại trà khi phiếu BM-IN-01 đạt', s.dmCho === 0 && s.p4DoiMa.length === 0, [s.dmTotal ? `${s.dmDat}/${s.dmTotal} phiếu đổi mã đã đạt` : 'Chưa có phiếu đổi mã hôm nay', `QC đi kiểm phát hiện ${s.p4DoiMa.length + s.p4DoiMaOk} lần đổi mã: ${s.p4DoiMaOk} có phiếu đạt, ${s.p4DoiMa.length} VI PHẠM`].join(' · ')],
+        ['3', 'Thấy lỗi là dừng máy', s.p4Ng.length === 0, s.p4Ng.length ? `${s.p4Ng.length} lần QC đi kiểm phát hiện NG – kiểm tra đã dừng máy, xử lý` : 'Không có lỗi trong ca'],
+        ['4', 'Ghi phiếu đủ', s.p4Done >= s.p4Rounds, `P4 ${s.p4Done}/${s.p4Rounds} vòng`]
     ];
     let chips = (arr, cls) => arr.length ? arr.map(m => `<span class="in-chip ${cls}">Máy ${inEsc(m)}</span>`).join('') : '<span class="opacity-75 small">Không có</span>';
     return `
     <div class="in-kpis">
-        ${kpi('Lượt cấp mực (P2)', s.p2Total, 'Giờ cấp · máy · màu/mã mực · người cấp', tone(false, false))}
         ${kpi('Đổi mã hàng (BM-IN-01)', s.dmTotal, `${s.dmDat} đạt · ${s.dmCho} đang chờ (cả ngày)`, tone(false, s.dmCho > 0))}
         ${kpi('QC đi kiểm (P4)', `${s.p4Done}/${s.p4Rounds}`, `${s.p4Ng.length} lượt máy NG`, tone(s.p4Ng.length > 0, s.p4Done < s.p4Rounds))}
         ${kpi('OQC kiểm hàng xuất', s.oqcTyLe == null ? '—' : `${s.oqcTyLe.toFixed(2)}%`, `${s.oqcCount} lượt kiểm · ${s.oqcSlNg}/${s.oqcSlKiem} SP NG`, tone(s.oqcSlNg > 0, false))}
@@ -386,7 +382,7 @@ function inRenderTong(s) {
     <div class="row g-3 mt-1">
         <div class="col-lg-7">
             <div class="in-panel">
-                <div class="in-panel-h">✅ 5 VIỆC GỐC – GIAI ĐOẠN 1 (ca này)</div>
+                <div class="in-panel-h">✅ 4 VIỆC GỐC – GIAI ĐOẠN 1 (ca này)</div>
                 ${rules.map(([n, t, ok, d]) => `<div class="in-rule ${ok ? 'ok' : 'bad'}"><span class="in-rule-n">${n}</span><div><div class="fw-bold">${t}</div><div class="small opacity-75">${d}</div></div><span class="ms-auto fw-bold">${ok ? '✓ ĐẠT' : '✗ CHƯA'}</span></div>`).join('')}
             </div>
         </div>
@@ -964,8 +960,6 @@ function exportTabInExcel() {
     let head = t => [[t], [`Ngày: ${inDate()} · ${ca}`], []];
     let add = (name, aoa) => { let ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = (aoa[3] || []).map(() => ({ wch: 16 })); XLSX.utils.book_append_sheet(wb, ws, name); };
     let yn = v => v === 'OK' ? '✓' : v === 'NG' ? '✗' : '';
-    add('P2 Cap muc', head('P2 · PHIẾU CẤP MỰC').concat([['STT', 'Giờ cấp', 'Máy số', 'Màu / mã mực', 'Người cấp', 'Ghi chú']],
-        inRows(inData.p2?.rows).map(([, r], i) => [i + 1, r.gioCap || '', r.may || '', r.mau || '', r.nguoiCap || '', r.ghiChu || ''])));
     let dmTxt = (rd, r) => { let d = inP4DoiMa(rd, r); return !d ? '' : d.loai === 'dau' ? 'Lần đầu' : d.loai === 'giu' ? 'Giữ mã' : d.loai === 'ok' ? `Đổi mã (trước: ${d.truoc.ma}) – có BM-IN-01 đạt` : `VI PHẠM: đổi mã (trước: ${d.truoc.ma}) – ${d.phieu ? 'phiếu BM-IN-01 chưa đạt' : 'không có phiếu BM-IN-01'}`; };
     let p4 = [['Vòng', 'QC', 'Máy số', 'Mã hàng', 'Đổi mã? (so lần trước)', ...IN_P4_COLS.map(([, t]) => t), 'KẾT QUẢ', 'Ghi chú']];
     IN_ROUNDS[inShift()].forEach(rd => { let R = inData.p4?.rounds?.[rd] || {}; inRows(R.rows).forEach(([, r]) => p4.push([rd, R.qc || '', r.may || '', r.maHang || '', dmTxt(rd, r), ...IN_P4_COLS.map(([k]) => r[k] || ''), inP4Calc(r), r.ghiChu || ''])); });
