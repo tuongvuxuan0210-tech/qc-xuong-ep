@@ -1,8 +1,8 @@
 /**
  * QC System - Tab 4 Xưởng in: PHIẾU CHECK ĐỔI MÃ HÀNG (BM-IN-01)
  * Chống sót bước in khi đổi mã: gọi deco bản mới nhất → A chuẩn bị → B lắp đặt (tick từng bước)
- * → đếm nét in so với deco → C QC kiểm 5 SP đầu. Phiếu luân chuyển ① KTV → ② tổ trưởng đếm lại (tùy chọn,
- * có thể bỏ qua) → ③ QC kết luận; bắt buộc có KTV và QC, đủ 2/3 người là được chạy đại trà.
+ * → đếm nét in so với deco → C QC kiểm 5 SP đầu. Phiếu luân chuyển 2 công đoạn ① KTV → ② QC kết luận;
+ * bỏ bước tổ trưởng khỏi quy trình (02/12/2026) – xongKTV tự ghi ttBoQua và chuyển thẳng 'QC'.
  * mỗi người nhập tên mình (các tên tham gia phải khác nhau), ai đã bấm chuyển thì phần đó khóa lại.
  * Bộ phận in chưa có lệnh trên phần mềm sản xuất → phiếu chỉ ghi nhận và cảnh báo trên phần mềm QC.
  *
@@ -293,7 +293,7 @@ function dmRender() {
 
 function dmRenderDs() {
     let nSp = Object.keys(dmDeco.sp).length;
-    let html = `<div class="in-note">Mỗi lần <b>đổi mã hàng</b>: gọi phiếu theo mã → <b>A</b> chuẩn bị → <b>B</b> kỹ thuật viên tick từng bước in đã lắp → <b>đếm nét in</b> trên SP đầu (lệch là khóa) → <b>C</b> QC kiểm 5 SP đầu. Phiếu <b>luân chuyển</b>: ① KTV làm xong bấm chuyển → ② tổ trưởng tự đếm lại nét (tùy chọn, có thể bỏ qua) → ③ QC kiểm 5 SP đầu rồi thử băng keo, kết luận. Bắt buộc có <b>KTV và QC</b> (đủ 2/3 người) mới được chạy đại trà. Mỗi người tham gia nhập tên mình, các tên phải khác nhau; ai đã chuyển thì phần của người đó bị khóa. Phiếu dùng deco <b>bản mới nhất</b> trên phần mềm.</div>`;
+    let html = `<div class="in-note">Mỗi lần <b>đổi mã hàng</b>: gọi phiếu theo mã → <b>A</b> chuẩn bị → <b>B</b> kỹ thuật viên tick từng bước in đã lắp → <b>đếm nét in</b> trên SP đầu (lệch là khóa) → <b>C</b> QC kiểm 5 SP đầu. Phiếu <b>luân chuyển</b> qua 2 công đoạn: ① KTV làm xong bấm chuyển → ② QC kiểm 5 SP đầu rồi thử băng keo, kết luận – đủ <b>KTV và QC</b> xác nhận là được chạy đại trà. Mỗi người tham gia nhập tên mình, các tên phải khác nhau; ai đã chuyển thì phần của người đó bị khóa. Phiếu dùng deco <b>bản mới nhất</b> trên phần mềm.</div>`;
     html += `<div class="in-head">
         <button type="button" class="in-subbtn ${dmXem === 'ds' ? 'active' : ''}" data-dmact="xem" data-v="ds">📋 Phiếu ngày ${inEsc(inDate())}</button>
         <button type="button" class="in-subbtn ${dmXem === 'ls' ? 'active' : ''}" data-dmact="xem" data-v="ls">🕘 Lịch sử đổi mã</button>
@@ -820,8 +820,13 @@ function dmOnClick(e) {
             if (!p || dmBuoc(p) !== 'KTV') return;
             let c = dmCalc(p); if (!c.xongKTV) return khong('Chưa đủ điều kiện hoàn thành.');
             if (!confirm(`${c.ktvTen}: xác nhận đã lắp đặt đủ ${c.bCan / DM_B.length} bước và đếm nét khớp deco?\nSau khi chuyển, phần của KTV bị khóa.`)) return;
-            dmWrite(dmMo, 'ky/ktv', dmStamp(c.ktvTen)); dmWrite(dmMo, 'buoc', 'TT');
-            inToast('➜ Đã chuyển – chờ TỔ TRƯỞNG đếm lại nét in.'); break;
+            // Bỏ hẳn bước Tổ trưởng khỏi quy trình – KTV xong là chuyển thẳng QC (chỉ còn 2 công đoạn check).
+            // Vẫn ghi ttBoQua (như nút "Bỏ qua tổ trưởng" cũ) để toàn bộ chỗ tính toán/hiển thị/xuất báo cáo
+            // vốn đã xử lý trường hợp "bỏ qua" hoạt động đúng, không cần sửa thêm nơi khác.
+            dmWrite(dmMo, 'ky/ktv', dmStamp(c.ktvTen));
+            dmWrite(dmMo, 'ttBoQua', dmStamp('(bỏ qua)'));
+            dmWrite(dmMo, 'buoc', 'QC');
+            inToast('➜ Đã chuyển – chờ QC kiểm 5 sản phẩm đầu.'); break;
         }
         case 'xongTT': {
             if (!p || dmBuoc(p) !== 'TT') return;

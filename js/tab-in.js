@@ -8,6 +8,7 @@
  *   p3: (đã bỏ 18/11/2026 – kiểm hàng đầu tiên làm ở phiếu Đổi mã hàng BM-IN-01; dữ liệu cũ vẫn giữ)
  *   p4: { rounds: { "08:00": { rows: {id: {...}} } } }      Phiếu QC đi kiểm – khung giờ cố định (IN_ROUNDS, đổi 19/11/2026)
  *   p5: (đã bỏ 18/11/2026 – không dùng phiếu dừng máy trên phần mềm; dữ liệu cũ vẫn giữ trên Firebase)
+ *   oqc: { header: {nguoiKiem}, rows: {id: {gio, maHang, slKiem, slNg, nguoiKiem, ghiChu}} }   OQC kiểm hàng xuất (thêm 02/12/2026)
  * Mỗi ô nhập được ghi riêng theo đường dẫn (field-level) để nhiều người nhập cùng lúc không đè nhau.
  */
 
@@ -148,6 +149,12 @@ function inP4Calc(r) {
     if (vals.every(v => v === 'OK')) return 'OK';
     return '';
 }
+// Tỷ lệ NG (%) của 1 lượt kiểm OQC – null nếu chưa nhập số lượng kiểm tra.
+function inOqcCalc(r) {
+    let kiem = inNum(r.slKiem), ng = inNum(r.slNg) || 0;
+    if (!(kiem > 0)) return null;
+    return ng / kiem * 100;
+}
 function inP5Calc(r) {
     let decided = !!(r.qd && (r.qd.dung || r.qd.tay || r.qd.huy || r.qd.by));
     if (!r.goTheDo) return { status: '🟥 ĐANG DỪNG – thẻ đỏ (chỉ QC gỡ)', cls: 'ng', open: true, decided };
@@ -188,6 +195,11 @@ function inSummary() {
     s.p5Total = p5.length;
     s.p5Dang = p5.filter(([, r]) => inP5Calc(r).open).map(([, r]) => r.may || '?');
     s.p5ChoQd = p5.filter(([, r]) => !inP5Calc(r).open && !inP5Calc(r).decided && inNum(r.slGiu) > 0).length;
+    let oqc = inRows(inData.oqc?.rows);
+    s.oqcCount = oqc.length;
+    s.oqcSlKiem = oqc.reduce((n, [, r]) => n + (inNum(r.slKiem) || 0), 0);
+    s.oqcSlNg = oqc.reduce((n, [, r]) => n + (inNum(r.slNg) || 0), 0);
+    s.oqcTyLe = s.oqcSlKiem > 0 ? (s.oqcSlNg / s.oqcSlKiem * 100) : null;
     return s;
 }
 
@@ -298,6 +310,7 @@ function renderTabIn() {
         ['tong', '📊 Tổng quan ca'],
         ['p2', `🥤 P2 Cấp mực <span class="badge in-cnt">${s.p2Total}</span>`],
         ['p4', `🚶 P4 QC đi kiểm <span class="badge in-cnt">${s.p4Done}/${s.p4Rounds}</span>`],
+        ['oqc', `📦 OQC xưởng in <span class="badge in-cnt">${s.oqcCount}</span>`],
         ['dm', `🔁 Đổi mã hàng (BM-IN-01)${dmMoN ? `<span class="badge bg-warning text-dark ms-1">${dmMoN}</span>` : ''}`],
         ['deco', `📚 Danh mục deco${dmCxnN ? `<span class="badge bg-danger ms-1" title="Điểm cần xác nhận chưa xử lý">${dmCxnN}</span>` : ''}`],
         ['qt', '📖 Quy trình']
@@ -305,10 +318,11 @@ function renderTabIn() {
     let nav = `<div class="in-subnav">${subs.map(([k, l]) => `<button type="button" class="in-subbtn ${inSub === k ? 'active' : ''}" data-act="sub" data-v="${k}">${l}</button>`).join('')}</div>`;
     let body = '';
     try {
-        body = ({ tong: inRenderTong, p2: inRenderP2, p4: inRenderP4, qt: inRenderQt,
+        body = ({ tong: inRenderTong, p2: inRenderP2, p4: inRenderP4, oqc: inRenderOqc, qt: inRenderQt,
             dm: typeof dmRender === 'function' ? dmRender : inRenderTong, deco: typeof dmRenderDeco === 'function' ? dmRenderDeco : inRenderTong }[inSub] || inRenderTong)(s);
     } catch (e) { console.error(e); body = `<div class="alert alert-danger">Lỗi hiển thị: ${inEsc(e.message)}</div>`; }
     root.innerHTML = nav + `<div class="in-body">${body}</div>`;
+    if (inSub === 'oqc' && typeof inOqcDrawChart === 'function') inOqcDrawChart();
     root.querySelectorAll('.table-responsive').forEach((el, i) => { if (tblScroll[i]) { el.scrollLeft = tblScroll[i].left; el.scrollTop = tblScroll[i].top; } });
     if (focusP) {
         let el = root.querySelector(`[${focusP[0]}="${CSS.escape(focusP[1])}"]`);
@@ -367,6 +381,7 @@ function inRenderTong(s) {
         ${kpi('Lượt cấp mực (P2)', s.p2Total, 'Giờ cấp · máy · màu/mã mực · người cấp', tone(false, false))}
         ${kpi('Đổi mã hàng (BM-IN-01)', s.dmTotal, `${s.dmDat} đạt · ${s.dmCho} đang chờ (cả ngày)`, tone(false, s.dmCho > 0))}
         ${kpi('QC đi kiểm (P4)', `${s.p4Done}/${s.p4Rounds}`, `${s.p4Ng.length} lượt máy NG`, tone(s.p4Ng.length > 0, s.p4Done < s.p4Rounds))}
+        ${kpi('OQC kiểm hàng xuất', s.oqcTyLe == null ? '—' : `${s.oqcTyLe.toFixed(2)}%`, `${s.oqcCount} lượt kiểm · ${s.oqcSlNg}/${s.oqcSlKiem} SP NG`, tone(s.oqcSlNg > 0, false))}
     </div>
     <div class="row g-3 mt-1">
         <div class="col-lg-7">
@@ -658,6 +673,97 @@ function removeInP4DefectImage(path) {
     inToast('🗑️ Đã xóa ảnh lỗi');
 }
 
+// ---------- OQC XƯỞNG IN (kiểm hàng xuất – thêm 02/12/2026) ----------
+function inRenderOqc(s) {
+    let h = inData.oqc?.header || {};
+    let rows = inRows(inData.oqc?.rows);
+    let maList = (typeof dmDeco !== 'undefined' && dmDeco.sp) ? Object.values(dmDeco.sp).filter(Boolean).map(x => `<option value="${inEsc(x.ma_san_pham)}">${inEsc(x.ten_san_pham || '')}</option>`).join('') : '';
+    let kpi = (title, val, sub, tone) => `<div class="in-kpi ${tone || ''}"><div class="in-kpi-t">${title}</div><div class="in-kpi-v">${val}</div><div class="in-kpi-s">${sub || ''}</div></div>`;
+    let html = `
+    <div class="in-note">OQC (kiểm hàng xuất) xưởng in: mỗi lượt kiểm ghi <b>mã hàng</b>, <b>số lượng kiểm tra</b> và <b>số lượng NG</b> phát hiện được. Tỷ lệ NG từng lượt và cả ca được tính tự động. Biểu đồ bên dưới theo dõi tỷ lệ NG theo từng ngày (gộp cả ca ngày + ca đêm).</div>
+    <div class="in-kpis">
+        ${kpi('SL kiểm tra (ca)', s.oqcSlKiem, `${s.oqcCount} lượt kiểm`, '')}
+        ${kpi('SL NG (ca)', s.oqcSlNg, 'Phát hiện khi kiểm hàng xuất', s.oqcSlNg > 0 ? 'bad' : 'good')}
+        ${kpi('Tỷ lệ NG (ca)', s.oqcTyLe == null ? '—' : `${s.oqcTyLe.toFixed(2)}%`, 'Số liệu ca đang xem', s.oqcTyLe == null ? '' : (s.oqcTyLe > 0 ? 'bad' : 'good'))}
+    </div>
+    <div class="in-head">
+        <label>Người kiểm mặc định ${inInput('oqc/header/nguoiKiem', h.nguoiKiem, { cls: 'in-w140', ph: 'Họ tên' })}</label>
+        <button type="button" class="btn btn-sm btn-3d-primary px-3 ms-auto" data-act="addOqc">➕ Thêm lượt kiểm</button>
+    </div>
+    <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table" style="min-width:780px">
+    <thead><tr><th>#</th><th>Giờ kiểm</th><th>Mã hàng kiểm tra</th><th>SL kiểm tra</th><th>SL NG</th><th>Tỷ lệ NG</th><th>Người kiểm</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
+    if (!rows.length) html += `<tr><td colspan="9" class="opacity-75 py-3">Chưa có lượt kiểm OQC nào trong ca.</td></tr>`;
+    rows.forEach(([id, r], i) => {
+        let p = `oqc/rows/${id}`, tl = inOqcCalc(r);
+        html += `<tr class="${tl != null && tl > 0 ? 'in-row-bad' : ''}">
+            <td>${i + 1}</td>
+            <td>${inInput(p + '/gio', r.gio, { type: 'time', cls: 'in-w95' })}</td>
+            <td>${inInput(p + '/maHang', r.maHang, { cls: 'in-w140', attr: 'list="inOqcMaHangList" autocomplete="off"' })}</td>
+            <td>${inInput(p + '/slKiem', r.slKiem, { type: 'number', cls: 'in-w80' })}</td>
+            <td>${inInput(p + '/slNg', r.slNg, { type: 'number', cls: 'in-w80' })}</td>
+            <td>${tl == null ? '—' : `<span class="in-tag ${tl > 0 ? 'ng' : 'ok'}">${tl.toFixed(1)}%</span>`}</td>
+            <td>${inInput(p + '/nguoiKiem', r.nguoiKiem || h.nguoiKiem || '', { cls: 'in-w120' })}</td>
+            <td>${inInput(p + '/ghiChu', r.ghiChu, { cls: 'in-w160' })}</td>
+            <td>${inDel(p, 'lượt kiểm')}</td></tr>`;
+    });
+    html += `</tbody></table></div><datalist id="inOqcMaHangList">${maList}</datalist>`;
+    html += `
+    <div class="in-panel mt-3">
+        <div class="in-panel-h">📈 Tỷ lệ NG theo ngày (14 ngày gần nhất, gộp cả 2 ca)</div>
+        <div style="position:relative;height:260px;width:100%;"><canvas id="inOqcChart"></canvas></div>
+        <div class="small opacity-75 mt-1">Tính theo ngày lịch (ca ngày + ca đêm cùng ngày), 14 ngày gần nhất tính đến ngày đang xem (${inDate()}).</div>
+    </div>`;
+    return html;
+}
+let inOqcChartInst = null;
+let inOqcChartCacheByDate = {};   // date (YYYY-MM-DD) -> {kiem, ng} đã gộp cả ca ngày + ca đêm
+function inOqcChartDates() {
+    let end = new Date(inDate() + 'T00:00:00'), out = [];
+    for (let i = 13; i >= 0; i--) { let d = new Date(end); d.setDate(d.getDate() - i); out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }
+    return out;
+}
+// Vẽ biểu đồ tỷ lệ NG 14 ngày gần nhất. Dữ liệu từng ngày được lấy 1 lần (.once) và cache lại theo ngày,
+// không dùng listener realtime vì biểu đồ không cần cập nhật tức thời như bảng nhập liệu.
+function inOqcDrawChart() {
+    if (typeof Chart === 'undefined' || typeof db === 'undefined' || !db) return;
+    let dates = inOqcChartDates();
+    let thieu = dates.filter(d => !inOqcChartCacheByDate[d]);
+    if (thieu.length) {
+        Promise.all(thieu.map(d => Promise.all([
+            db.ref(`qc_in_store_v1/${d}/NGAY/oqc/rows`).once('value'),
+            db.ref(`qc_in_store_v1/${d}/DEM/oqc/rows`).once('value')
+        ]).then(([sNgay, sDem]) => {
+            let gomKiem = snap => inRows(snap.val()).reduce((n, [, r]) => n + (inNum(r.slKiem) || 0), 0);
+            let gomNg = snap => inRows(snap.val()).reduce((n, [, r]) => n + (inNum(r.slNg) || 0), 0);
+            inOqcChartCacheByDate[d] = { kiem: gomKiem(sNgay) + gomKiem(sDem), ng: gomNg(sNgay) + gomNg(sDem) };
+        }).catch(() => { inOqcChartCacheByDate[d] = { kiem: 0, ng: 0 }; })))
+            .then(() => { if (inSub === 'oqc') inOqcDrawChart(); });
+        return; // chờ tải xong rồi tự gọi lại để vẽ
+    }
+    let canvas = document.getElementById('inOqcChart');
+    if (!canvas) return;
+    if (inOqcChartInst) { inOqcChartInst.destroy(); inOqcChartInst = null; }
+    let labels = dates.map(d => d.slice(5).split('-').reverse().join('/'));
+    let tyLe = dates.map(d => { let c = inOqcChartCacheByDate[d]; return c.kiem > 0 ? +(c.ng / c.kiem * 100).toFixed(2) : null; });
+    const isLightMode = (document.documentElement.getAttribute('data-theme') === 'light');
+    let axisColor = isLightMode ? '#44403c' : '#cbd5e1', gridColor = isLightMode ? 'rgba(68,64,60,0.1)' : 'rgba(255,255,255,0.08)';
+    inOqcChartInst = new Chart(canvas, {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Tỷ lệ NG (%)', data: tyLe, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.15)', spanGaps: true, tension: 0.3, fill: true }] },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: {
+                y: { beginAtZero: true, ticks: { color: axisColor, callback: v => v + '%' }, grid: { color: gridColor } },
+                x: { ticks: { color: axisColor }, grid: { display: false } }
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: ctx => { let d = dates[ctx.dataIndex], c = inOqcChartCacheByDate[d]; return c.kiem > 0 ? `NG ${c.ng}/${c.kiem} SP – ${ctx.parsed.y}%` : 'Chưa có lượt kiểm'; } } }
+            }
+        }
+    });
+}
+
 // ---------- P5 DỪNG MÁY ----------
 function inRenderP5() {
     let rows = inRows(inData.p5);
@@ -777,6 +883,7 @@ function inOnClick(e) {
         case 'addP1': inWrite(`p1/rows/${inId()}`, { t, gioPha: inNowHM(), nhua: 'PVC', nguoi: inData.p1?.header?.nguoiPha || '' }); break;
         case 'qcP1': inWrite(path + '/qc', inStamp()); inWrite(path + '/qcKq', v); if (v === 'SAI') inToast('QC cân lại SAI → đổ bỏ cốc, pha lại, nhắc người pha.', true); break;
         case 'addP2': inWrite(`p2/rows/${inId()}`, { t, gioCap: inNowHM(), nguoiCap: inData.p2?.header?.nguoiCap || '' }); break;
+        case 'addOqc': inWrite(`oqc/rows/${inId()}`, { t, gio: inNowHM(), nguoiKiem: inData.oqc?.header?.nguoiKiem || '' }); break;
         case 'addP3': inWrite(`p3/${inId()}`, { t, lyDo: inRows(inData.p3).length ? '' : 'Đầu ca' }); break;
         case 'allOk': {
             let b0 = {}; IN_P3_CRIT.forEach((_, ci) => { b0[ci] = { 0: 'OK', 1: 'OK', 2: 'OK', 3: 'OK', 4: 'OK' }; });
@@ -863,6 +970,8 @@ function exportTabInExcel() {
     let p4 = [['Vòng', 'QC', 'Máy số', 'Mã hàng', 'Đổi mã? (so lần trước)', ...IN_P4_COLS.map(([, t]) => t), 'KẾT QUẢ', 'Ghi chú']];
     IN_ROUNDS[inShift()].forEach(rd => { let R = inData.p4?.rounds?.[rd] || {}; inRows(R.rows).forEach(([, r]) => p4.push([rd, R.qc || '', r.may || '', r.maHang || '', dmTxt(rd, r), ...IN_P4_COLS.map(([k]) => r[k] || ''), inP4Calc(r), r.ghiChu || ''])); });
     add('P4 QC di kiem', head('P4 · PHIẾU QC ĐI KIỂM THEO KHUNG GIỜ CỐ ĐỊNH').concat(p4));
+    add('OQC', head('OQC · KIỂM HÀNG XUẤT').concat([['STT', 'Giờ kiểm', 'Mã hàng kiểm tra', 'SL kiểm tra', 'SL NG', 'Tỷ lệ NG (%)', 'Người kiểm', 'Ghi chú']],
+        inRows(inData.oqc?.rows).map(([, r], i) => { let tl = inOqcCalc(r); return [i + 1, r.gio || '', r.maHang || '', r.slKiem || '', r.slNg || '', tl == null ? '' : +tl.toFixed(2), r.nguoiKiem || '', r.ghiChu || '']; })));
     XLSX.writeFile(wb, `Xuong_In_${inDate()}_${inShift()}.xlsx`);
 }
 
