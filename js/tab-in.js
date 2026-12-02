@@ -340,8 +340,12 @@ function inCyc(path, val, labels) {
 // máy đạt thì để trống, không cần bấm; chỉ bấm khi phát hiện lỗi. Lúc hoàn thành vòng,
 // các ô còn trống sẽ được hệ thống tự đánh OK (xem case 'p4AllOk').
 function inCycNg(path, val) {
-    let cls = val === 'NG' ? 'ng' : '';
-    return `<button type="button" class="in-cyc ${cls}" data-act="cycNg" data-path="${path}" title="Đạt thì để trống, không cần bấm. Phát hiện lỗi → bấm để báo NG. Bấm lại để bỏ.">${val === 'NG' ? 'NG' : '·'}</button>`;
+    // Ô có thể đã có sẵn 'OK' (dữ liệu cũ trước khi đổi sang nút NG-only này, hoặc do bấm
+    // "Hoàn thành vòng kiểm" tự đánh OK) – phải hiện rõ là OK, không được hiện giống hệt ô
+    // chưa làm gì (trống), nếu không QC tưởng chưa kiểm và phải làm lại từ đầu.
+    let cls = val === 'NG' ? 'ng' : val === 'OK' ? 'ok' : '';
+    let label = val === 'NG' ? 'NG' : val === 'OK' ? 'OK' : '·';
+    return `<button type="button" class="in-cyc ${cls}" data-act="cycNg" data-path="${path}" title="Đạt thì để trống, không cần bấm (hệ thống tự đánh OK khi bấm Hoàn thành vòng kiểm). Phát hiện lỗi → bấm để báo NG. Bấm lại để bỏ.">${label}</button>`;
 }
 function inInput(path, val, opt) {
     opt = opt || {};
