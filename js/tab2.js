@@ -358,7 +358,7 @@
                         <td><input type="number" min="0" class="form-control form-control-sm text-center fw-bold border-danger text-danger qc-num-compact t2-defect" value="${defect}" oninput="recalcTab2Overall(this)"></td>
                         <td><input type="number" class="form-control form-control-sm text-center fw-bold bg-dark text-success border-success qc-num-compact t2-good" value="${good}" readonly></td>
                         <td class="t2-overall-cell">
-                            <span class="badge ${overallVal === 'NG' ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${overallVal}</span>
+                            ${(!isNG && !(parseInt(total) > 0)) ? `<span class="badge bg-secondary p-1 rounded-pill" style="min-width:36px;" title="Chưa nhập số lượng kiểm">–</span>` : `<span class="badge ${overallVal === 'NG' ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${overallVal}</span>`}
                         </td>
                         <td>${imgHtml}</td>
                         <td><input type="text" class="form-control form-control-sm t2-note" value="${escapeHtml(rec.note || '')}" placeholder="Mô tả lý do lỗi..."></td>
@@ -410,7 +410,9 @@
 
             let overallCell = tr.querySelector('.t2-overall-cell');
             if (overallCell) {
-                overallCell.innerHTML = `<span class="badge ${isNG ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${isNG ? 'NG' : 'OK'}</span>`;
+                overallCell.innerHTML = (!isNG && !(total > 0))   // 03/12: chưa nhập SL kiểm thì chưa đánh giá, không hiện "OK"
+                    ? `<span class="badge bg-secondary p-1 rounded-pill" style="min-width:36px;" title="Chưa nhập số lượng kiểm">–</span>`
+                    : `<span class="badge ${isNG ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${isNG ? 'NG' : 'OK'}</span>`;
             }
         }
 
