@@ -709,17 +709,31 @@ function inRenderOqc(s) {
     html += `</tbody></table></div><datalist id="inOqcMaHangList">${maList}</datalist>`;
     html += `
     <div class="in-panel mt-3">
-        <div class="in-panel-h">📈 Tỷ lệ NG theo ngày (14 ngày gần nhất, gộp cả 2 ca)</div>
+        <div class="in-panel-h d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span id="inOqcChartTitle">📈 Tỷ lệ NG theo ngày (${inOqcChartDays} ngày gần nhất, gộp cả 2 ca)</span>
+            <select class="form-select form-select-sm" style="width:auto;" onchange="inOqcSetChartDays(this.value)" title="Số ngày hiển thị trên biểu đồ">
+                ${[7, 14, 30, 60, 90].map(n => `<option value="${n}" ${inOqcChartDays === n ? 'selected' : ''}>${n} ngày</option>`).join('')}
+            </select>
+        </div>
         <div style="position:relative;height:260px;width:100%;"><canvas id="inOqcChart"></canvas></div>
-        <div class="small opacity-75 mt-1">Tính theo ngày lịch (ca ngày + ca đêm cùng ngày), 14 ngày gần nhất tính đến ngày đang xem (${inDate()}).</div>
+        <div class="small opacity-75 mt-1" id="inOqcChartNote">Tính theo ngày lịch (ca ngày + ca đêm cùng ngày), ${inOqcChartDays} ngày gần nhất tính đến ngày đang xem (${inDate()}).</div>
     </div>`;
     return html;
 }
 let inOqcChartInst = null;
 let inOqcChartCacheByDate = {};   // date (YYYY-MM-DD) -> {kiem, ng} đã gộp cả ca ngày + ca đêm
+let inOqcChartDays = (() => { let v = parseInt(localStorage.getItem('inOqcChartDays') || '14', 10); return [7, 14, 30, 60, 90].includes(v) ? v : 14; })();
+function inOqcSetChartDays(v) {
+    v = parseInt(v, 10) || 14;
+    inOqcChartDays = v;
+    try { localStorage.setItem('inOqcChartDays', String(v)); } catch (e) {}
+    let t = document.getElementById('inOqcChartTitle'); if (t) t.textContent = `📈 Tỷ lệ NG theo ngày (${v} ngày gần nhất, gộp cả 2 ca)`;
+    let n = document.getElementById('inOqcChartNote'); if (n) n.textContent = `Tính theo ngày lịch (ca ngày + ca đêm cùng ngày), ${v} ngày gần nhất tính đến ngày đang xem (${inDate()}).`;
+    inOqcDrawChart();
+}
 function inOqcChartDates() {
     let end = new Date(inDate() + 'T00:00:00'), out = [];
-    for (let i = 13; i >= 0; i--) { let d = new Date(end); d.setDate(d.getDate() - i); out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }
+    for (let i = inOqcChartDays - 1; i >= 0; i--) { let d = new Date(end); d.setDate(d.getDate() - i); out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }
     return out;
 }
 // Vẽ biểu đồ tỷ lệ NG 14 ngày gần nhất. Dữ liệu từng ngày được lấy 1 lần (.once) và cache lại theo ngày,
