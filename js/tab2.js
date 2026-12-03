@@ -163,7 +163,7 @@
                 QC_SLOTS_DAY.forEach(slot => {
                     let range = getSlotRangeText(slot);
                     let isSel = (tab2SlotFilter === slot) ? 'selected' : '';
-                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>${slot} (${range})</option>`;
+                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>Khung ${range}</option>`;
                 });
                 html += `</optgroup>`;
             }
@@ -173,7 +173,7 @@
                 QC_SLOTS_NIGHT.forEach(slot => {
                     let range = getSlotRangeText(slot);
                     let isSel = (tab2SlotFilter === slot) ? 'selected' : '';
-                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>${slot} (${range})</option>`;
+                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>Khung ${range}</option>`;
                 });
                 html += `</optgroup>`;
             }
@@ -421,6 +421,28 @@
             if (!checkAuthOrAlert()) return;
             let date = document.getElementById('tab2Date').value;
             if (!date) return;
+
+            // 03/12/2026: chặn nhập kết quả vào KHUNG GIỜ CHƯA BẮT ĐẦU (vd 13:20 nhập vào dòng "13:30 (13h30-15h30)").
+            // Kết quả kiểm trong khung 11h30-13h30 phải nhập ở dòng 11:30, nếu không hệ thống coi khung 11h30 là chưa kiểm và nhắc Zalo.
+            {
+                let now = Date.now(), sai = [];
+                document.querySelectorAll('#tab2Tbody tr').forEach(tr => {
+                    if (tr.dataset.dirty !== '1') return;
+                    let key = (tr.querySelector('.t2-mold') || {}).getAttribute ? tr.querySelector('.t2-mold').getAttribute('data-key') : '';
+                    let p = String(key || '').split('_'), slot = p[p.length - 1];
+                    if (!/^\d{2}:\d{2}$/.test(slot)) return;
+                    let [h, mi] = slot.split(':').map(Number);
+                    let bd = new Date(date + 'T00:00:00'); bd.setHours(h, mi, 0, 0);
+                    if (QC_SLOTS_NIGHT.includes(slot) && h < 12) bd.setDate(bd.getDate() + 1);   // khung sau nửa đêm của ca đêm
+                    if (bd.getTime() > now) sai.push(`${p[0]} – khung ${getSlotRangeText(slot)}`);
+                });
+                if (sai.length) {
+                    alert('⛔ CHƯA LƯU: đang nhập vào khung giờ CHƯA BẮT ĐẦU:\n' + [...new Set(sai)].join('\n')
+                        + '\n\nMỗi dòng là khung 2 giờ tính từ giờ ghi ở đầu dòng (vd "11:30" = 11h30-13h30).'
+                        + '\nKết quả kiểm lúc này phải nhập vào dòng của khung ĐANG DIỄN RA.');
+                    return;
+                }
+            }
 
             // 0. Chốt ngay các ô vừa nhập vào bộ nhớ TRƯỚC khi chờ tải cloud, để nếu bảng
             //    bị vẽ lại trong lúc chờ (dữ liệu realtime / PM ép nhựa cập nhật) thì không mất số đã nhập.
