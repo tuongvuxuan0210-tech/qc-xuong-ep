@@ -25,6 +25,7 @@ const RV_NGUON = {
 const RV_BEN_TRA_CDS = ['Xưởng in', 'Phun sơn', 'Lắp ráp', 'Đóng gói', 'Kho', 'QC cuối (OQC)'];
 const RV_XU_LY = ['Tuyển lại (chọn hàng đạt)', 'Sửa lại (gọt bavia / cắt gate…)', 'Hủy', 'Ép bù', 'Đổi hàng cho khách', 'Khác'];
 const RV_TT_HANG = ['Chờ xử lý', 'Đang xử lý', 'Đã xử lý xong'];
+const RV_KQ_KIEM_LAI = ['Đạt toàn bộ', 'Đạt một phần (còn sót lỗi)', 'Không đạt – trả lại sửa tiếp'];
 
 // ===================== TIỆN ÍCH =====================
 function rvDateAdd(iso, n) {
@@ -175,6 +176,10 @@ function renderTraVe() {
         let tyLe = rvNum(r.slLo) > 0 ? ` <span class="small opacity-75">(${(rvNum(r.slTra) / rvNum(r.slLo) * 100).toFixed(1)}%)</span>` : '';
         let ttHang = r.ttHang || 'Chờ xử lý';
         let ttCls = ttHang === 'Đã xử lý xong' ? 'bg-success' : ttHang === 'Đang xử lý' ? 'bg-primary' : 'bg-secondary';
+        let klCls = r.ketQuaKiemLai === 'Đạt toàn bộ' ? 'bg-success' : r.ketQuaKiemLai === 'Không đạt – trả lại sửa tiếp' ? 'bg-danger' : r.ketQuaKiemLai ? 'bg-warning text-dark' : 'bg-secondary';
+        let klHtml = r.ketQuaKiemLai
+            ? `<div class="mt-1"><span class="badge ${klCls}">🔎 ${escapeHtml(r.ketQuaKiemLai)}</span><div class="opacity-75">${r.nguoiKiemLai ? escapeHtml(r.nguoiKiemLai) + ' · ' : ''}${r.ngayKiemLai ? escapeHtml(qcNgayNgan(r.ngayKiemLai)) : ''}${r.slKiemLai ? ' · SL ' + rvNum(r.slKiemLai) : ''}</div>${r.ghiChuKiemLai ? `<div class="opacity-75">${escapeHtml(r.ghiChuKiemLai)}</div>` : ''}</div>`
+            : `<div class="mt-1"><span class="badge bg-secondary">🔎 Chưa kiểm tra lại</span></div>`;
         let imgHtml = rvHtmlAnhDong(it, idx);
         return `<tr class="${pt.lapLai ? 'qc-row-lap-lai' : ''}">
             <td class="fw-bold sticky-col">${idx + 1}</td>
@@ -186,7 +191,7 @@ function renderTraVe() {
             <td class="fw-bold">${r.slLo ? rvNum(r.slLo).toLocaleString('vi-VN') : '—'}</td>
             <td class="fw-bold text-danger fs-6">${rvNum(r.slTra).toLocaleString('vi-VN')}${tyLe}</td>
             <td class="text-start small"><div class="fw-bold text-danger">${escapeHtml(qcTenLoaiLoi(it.loaiLoi))}</div><div>${escapeHtml(r.moTa || '')}</div><div class="mt-1">${imgHtml}</div></td>
-            <td class="text-start small"><div>${escapeHtml(r.xuLy || '—')}</div>${r.slDat || r.slHuy ? `<div class="opacity-75">Đạt ${rvNum(r.slDat)} · Hủy ${rvNum(r.slHuy)}</div>` : ''}<span class="badge ${ttCls} mt-1">${escapeHtml(ttHang)}</span></td>
+            <td class="text-start small"><div>${escapeHtml(r.xuLy || '—')}</div>${r.slDat || r.slHuy ? `<div class="opacity-75">Đạt ${rvNum(r.slDat)} · Hủy ${rvNum(r.slHuy)}</div>` : ''}<span class="badge ${ttCls} mt-1">${escapeHtml(ttHang)}</span>${klHtml}</td>
             <td class="qc-lap-cell">${qcHtmlLapLai(it, pt)}</td>
             <td class="qc-4m-cell">${rvHtmlDoiSach(it, pt, idx)}</td>
             <td><div class="d-flex flex-column gap-1">
@@ -387,7 +392,19 @@ function rvTaoModal() {
                 <select class="form-select form-select-sm" id="rvTtHang">${RV_TT_HANG.map(x => `<option>${x}</option>`).join('')}</select></div>
               <div class="col-12"><input class="form-control form-control-sm" id="rvXuLyNote" maxlength="300" placeholder="Ghi chú xử lý (ai làm, khi nào giao lại…)"></div>
             </div>
-            <div class="rv-sec">5. HÌNH ẢNH (lưu trên Google Drive)</div>
+            <div class="rv-sec">5. KẾT QUẢ HÀNG SỬA &amp; KIỂM TRA LẠI (điền sau khi hàng đã được sửa / tuyển xong và QC kiểm tra lại)</div>
+            <div class="row g-2 mb-2">
+              <div class="col-md-3"><label class="small fw-bold" for="rvNguoiKiemLai">Người kiểm tra lại</label>
+                <input class="form-control form-control-sm" id="rvNguoiKiemLai" maxlength="60" placeholder="Tên QC tái kiểm"></div>
+              <div class="col-md-3"><label class="small fw-bold" for="rvNgayKiemLai">Ngày kiểm tra lại</label>
+                <input type="date" class="form-control form-control-sm" id="rvNgayKiemLai"></div>
+              <div class="col-md-3"><label class="small fw-bold" for="rvSlKiemLai">SL đã kiểm tra lại</label>
+                <input type="number" min="0" class="form-control form-control-sm" id="rvSlKiemLai"></div>
+              <div class="col-md-3"><label class="small fw-bold" for="rvKetQuaKiemLai">Kết quả kiểm tra lại</label>
+                <select class="form-select form-select-sm fw-bold" id="rvKetQuaKiemLai"><option value="">— chưa kiểm tra lại —</option>${RV_KQ_KIEM_LAI.map(x => `<option>${x}</option>`).join('')}</select></div>
+              <div class="col-12"><input class="form-control form-control-sm" id="rvGhiChuKiemLai" maxlength="300" placeholder="Ghi chú kiểm tra lại (lỗi còn sót, hướng xử lý tiếp…)"></div>
+            </div>
+            <div class="rv-sec">6. HÌNH ẢNH (lưu trên Google Drive)</div>
             <div class="d-flex flex-wrap gap-2 mb-2">
               <label class="btn btn-sm btn-outline-info fw-bold m-0">📦 Chụp ảnh hàng lỗi<input type="file" accept="image/*" capture="environment" multiple style="display:none;" onchange="rvChonAnh(this, 'HANG')"></label>
               <label class="btn btn-sm btn-outline-info fw-bold m-0">🏷️ Chụp ảnh tem lô<input type="file" accept="image/*" capture="environment" style="display:none;" onchange="rvChonAnh(this, 'TEM')"></label>
@@ -455,6 +472,7 @@ function rvMoForm(idx) {
     document.getElementById('rvMoldHint').textContent = '';
     setv('rvSlLo', r.slLo); setv('rvSlTra', r.slTra); setv('rvLoaiLoi', r.loaiLoi); setv('rvMoTa', r.moTa);
     setv('rvXuLy', r.xuLy); setv('rvSlDat', r.slDat); setv('rvSlHuy', r.slHuy); setv('rvTtHang', r.ttHang || 'Chờ xử lý'); setv('rvXuLyNote', r.xuLyNote);
+    setv('rvNguoiKiemLai', r.nguoiKiemLai); setv('rvNgayKiemLai', r.ngayKiemLai); setv('rvSlKiemLai', r.slKiemLai); setv('rvKetQuaKiemLai', r.ketQuaKiemLai); setv('rvGhiChuKiemLai', r.ghiChuKiemLai);
     rvAnhCho = []; rvAnhXoa = [];
     rvDoiNguon(); rvTyLe(); rvVeAnhForm();
     if (!rvModalInstance) rvModalInstance = new bootstrap.Modal(document.getElementById('rvModal'));
@@ -473,6 +491,8 @@ async function rvLuu(moDoiSach) {
         loaiLoi: g('rvLoaiLoi'), moTa: g('rvMoTa'),
         xuLy: g('rvXuLy'), slDat: g('rvSlDat') ? rvNum(g('rvSlDat')) : '', slHuy: g('rvSlHuy') ? rvNum(g('rvSlHuy')) : '',
         ttHang: g('rvTtHang'), xuLyNote: g('rvXuLyNote'),
+        nguoiKiemLai: g('rvNguoiKiemLai'), ngayKiemLai: g('rvNgayKiemLai'),
+        slKiemLai: g('rvSlKiemLai') ? rvNum(g('rvSlKiemLai')) : '', ketQuaKiemLai: g('rvKetQuaKiemLai'), ghiChuKiemLai: g('rvGhiChuKiemLai'),
         capNhatLuc: new Date().toLocaleString('vi-VN'), capNhatBoi: (currentUser && currentUser.email) || ''
     };
     let thieu = [];
@@ -568,6 +588,7 @@ function rvXuatExcel() {
             'SL Lô': r.slLo || '', 'SL Trả Về': r.slTra || 0, 'Tỷ Lệ %': rvNum(r.slLo) > 0 ? +(rvNum(r.slTra) / rvNum(r.slLo) * 100).toFixed(1) : '',
             'Loại Lỗi': qcTenLoaiLoi(it.loaiLoi), 'Mô Tả': r.moTa || '',
             'Xử Lý Hàng': r.xuLy || '', 'SL Đạt Sau XL': r.slDat || '', 'SL Hủy': r.slHuy || '', 'Trạng Thái Hàng': r.ttHang || '', 'Ghi Chú XL': r.xuLyNote || '',
+            'Người Kiểm Tra Lại': r.nguoiKiemLai || '', 'Ngày Kiểm Tra Lại': r.ngayKiemLai || '', 'SL Kiểm Tra Lại': r.slKiemLai || '', 'Kết Quả Kiểm Tra Lại': r.ketQuaKiemLai || 'Chưa kiểm tra lại', 'Ghi Chú Kiểm Tra Lại': r.ghiChuKiemLai || '',
             'Lần Đầu / Lặp Lại': pt.lapLai ? `Lặp lại – lần ${pt.lanThu}` : 'Lần đầu',
             'Nguyên Nhân Gốc': ds.nguyenNhan || '',
             '4M - Con Người': ds.man || '', '4M - Thiết Bị': ds.machine || '', '4M - Vật Tư': ds.material || '', '4M - Thao Tác': ds.method || '',

@@ -339,18 +339,19 @@ function inCyc(path, val, labels) {
 // Nút 2 trạng thái trống ↔ NG (không có trạng thái OK để bấm) – dùng cho P4 QC đi kiểm:
 // máy đạt thì để trống, không cần bấm; chỉ bấm khi phát hiện lỗi. Lúc hoàn thành vòng,
 // các ô còn trống sẽ được hệ thống tự đánh OK (xem case 'p4AllOk').
-function inCycNg(path, val) {
+function inCycNg(path, val, locked) {
     // Ô có thể đã có sẵn 'OK' (dữ liệu cũ trước khi đổi sang nút NG-only này, hoặc do bấm
     // "Hoàn thành vòng kiểm" tự đánh OK) – phải hiện rõ là OK, không được hiện giống hệt ô
     // chưa làm gì (trống), nếu không QC tưởng chưa kiểm và phải làm lại từ đầu.
     let cls = val === 'NG' ? 'ng' : val === 'OK' ? 'ok' : '';
     let label = val === 'NG' ? 'NG' : val === 'OK' ? 'OK' : '·';
+    if (locked) return `<button type="button" class="in-cyc ${cls}" disabled style="cursor:not-allowed;" title="Vòng đã khóa (quá khung giờ) – chỉ xem, không thể sửa.">${label}</button>`;
     return `<button type="button" class="in-cyc ${cls}" data-act="cycNg" data-path="${path}" title="Đạt thì để trống, không cần bấm (hệ thống tự đánh OK khi bấm Hoàn thành vòng kiểm). Phát hiện lỗi → bấm để báo NG. Bấm lại để bỏ.">${label}</button>`;
 }
 function inInput(path, val, opt) {
     opt = opt || {};
     let type = opt.type || 'text';
-    return `<input type="${type}" class="form-control form-control-sm ${opt.cls || ''}" data-p="${path}" value="${inEsc(val)}" ${opt.ph ? `placeholder="${inEsc(opt.ph)}"` : ''} ${opt.attr || ''} ${type === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''}>`;
+    return `<input type="${type}" class="form-control form-control-sm ${opt.cls || ''}" data-p="${path}" value="${inEsc(val)}" ${opt.ph ? `placeholder="${inEsc(opt.ph)}"` : ''} ${opt.attr || ''} ${opt.ro ? 'readonly title="Vòng đã khóa (quá khung giờ) – chỉ xem, không thể sửa."' : ''} ${type === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''}>`;
 }
 function inSelect(path, val, options, opt) {
     opt = opt || {};
@@ -536,6 +537,14 @@ function inP4ExpectedRound(rounds) {
     rounds = rounds || IN_ROUNDS[inShift()];
     return rounds.slice().reverse().find(rd => { let d = inDiffMin(rd, inNowHM()); return d != null && d < 120; }) || rounds[0];
 }
+// Vòng P4 đã "khóa sửa" khi đã có kết quả VÀ không còn là vòng đến hạn hiện tại.
+// Lưu ý: khóa chỉ chặn SỬA, không chặn XEM (xem inOnClick case 'round' và inOnChange).
+function inP4RoundLocked(rd) {
+    let rounds = IN_ROUNDS[inShift()];
+    let rr = inRows(inData.p4?.rounds?.[rd]?.rows);
+    let done = rr.some(([, r]) => inP4Calc(r) !== '');
+    return done && rd !== inP4ExpectedRound(rounds);
+}
 
 function inRenderP4() {
     let rounds = IN_ROUNDS[inShift()];
@@ -548,22 +557,24 @@ function inRenderP4() {
     let rows = inRows(inData.p4?.rounds?.[rd]?.rows);
     let hdr = inData.p4?.rounds?.[rd] || {};
     let expectedRound = inP4ExpectedRound(rounds);
+    let locked = inP4RoundLocked(rd);
     let html = `
-    <div class="in-note">QC đi kiểm theo khung giờ cố định mỗi ca (xem các nút giờ bên dưới). Máy số, mã hàng do người thao tác ghi. Các mục kiểm: máy <b>đạt thì để trống, không cần bấm</b> – chỉ <b>bấm NG</b> ở đúng mục khi phát hiện lỗi. Có 1 ô NG → KẾT QUẢ báo NG → <b>DỪNG MÁY</b> đó, ghi rõ lỗi vào cột Ghi chú. Kiểm xong cả vòng, bấm <b>✅ Hoàn thành vòng kiểm</b> ở cuối bảng để hệ thống tự đánh OK cho các máy còn để trống.<br>Cột <b>Đổi mã?</b> tự so mã hàng của từng máy với lần kiểm trước (cả ca liền trước). Máy đổi sang mã mới mà <b>không có phiếu Đổi mã hàng (BM-IN-01) đạt</b> cho đúng máy + mã → báo VI PHẠM. Ghi mã hàng đầy đủ, đúng như trên deco (chọn trong danh sách). Vòng đã có kết quả và không còn trong khung giờ hiện tại sẽ tự <b>khóa 🔒</b>, không sửa được nữa.</div>
+    <div class="in-note">QC đi kiểm theo khung giờ cố định mỗi ca (xem các nút giờ bên dưới). Máy số, mã hàng do người thao tác ghi. Các mục kiểm: máy <b>đạt thì để trống, không cần bấm</b> – chỉ <b>bấm NG</b> ở đúng mục khi phát hiện lỗi. Có 1 ô NG → KẾT QUẢ báo NG → <b>DỪNG MÁY</b> đó, ghi rõ lỗi vào cột Ghi chú. Kiểm xong cả vòng, bấm <b>✅ Hoàn thành vòng kiểm</b> ở cuối bảng để hệ thống tự đánh OK cho các máy còn để trống.<br>Cột <b>Đổi mã?</b> tự so mã hàng của từng máy với lần kiểm trước (cả ca liền trước). Máy đổi sang mã mới mà <b>không có phiếu Đổi mã hàng (BM-IN-01) đạt</b> cho đúng máy + mã → báo VI PHẠM. Ghi mã hàng đầy đủ, đúng như trên deco (chọn trong danh sách). Vòng đã có kết quả và không còn trong khung giờ hiện tại sẽ tự <b>khóa 🔒 (không sửa được nữa, nhưng vẫn xem được)</b>.</div>
     <div class="in-rounds">${rounds.map(x => {
         let rr = inRows(inData.p4?.rounds?.[x]?.rows);
         let done = rr.some(([, r]) => inP4Calc(r) !== ''), ng = rr.some(([, r]) => inP4Calc(r) === 'NG');
-        let locked = done && x !== expectedRound;
-        return `<button type="button" class="in-round ${x === rd ? 'active' : ''} ${ng ? 'ng' : done ? 'ok' : ''}" data-act="round" data-v="${x}" ${locked ? 'style="opacity:.55;cursor:not-allowed;" title="Đã quá khung giờ – khóa, không thể mở lại để sửa"' : ''}">⏰ ${x}${ng ? ' ✗' : done ? ' ✓' : ''}${locked ? ' 🔒' : ''}</button>`;
+        let lk = done && x !== expectedRound;
+        return `<button type="button" class="in-round ${x === rd ? 'active' : ''} ${ng ? 'ng' : done ? 'ok' : ''}" data-act="round" data-v="${x}" ${lk ? 'style="opacity:.7;" title="Đã quá khung giờ và đã có kết quả – khóa SỬA, bấm để XEM"' : ''}">⏰ ${x}${ng ? ' ✗' : done ? ' ✓' : ''}${lk ? ' 🔒' : ''}</button>`;
     }).join('')}</div>
+    ${locked ? `<div class="in-note" style="background:#fff3cd;border-color:#ffe69c;">🔒 Đang XEM vòng ${rd} – vòng này đã quá khung giờ và đã có kết quả nên bị khóa SỬA. Dữ liệu bên dưới chỉ để xem, không thể sửa. Muốn nhập vòng đang đến hạn, bấm nút ⏰ ${expectedRound} ở trên.</div>` : ''}
     <div class="in-head">
-        <label>QC vòng ${rd} ${inInput(`p4/rounds/${rd}/qc`, hdr.qc || '', { cls: 'in-w140', ph: inUser() })}</label>
-        <label>Giờ đi kiểm thực tế ${inInput(`p4/rounds/${rd}/gio`, hdr.gio || '', { type: 'time', cls: 'in-w95' })}</label>
-        <div class="ms-auto d-flex gap-2 flex-wrap">
+        <label>QC vòng ${rd} ${inInput(`p4/rounds/${rd}/qc`, hdr.qc || '', { cls: 'in-w140', ph: inUser(), ro: locked })}</label>
+        <label>Giờ đi kiểm thực tế ${inInput(`p4/rounds/${rd}/gio`, hdr.gio || '', { type: 'time', cls: 'in-w95', ro: locked })}</label>
+        ${locked ? '' : `<div class="ms-auto d-flex gap-2 flex-wrap">
             <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-act="p4Prev">📋 Lấy danh sách máy vòng trước</button>
             <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-act="p4FromP3">🔁 Lấy máy từ phiếu đổi mã đạt</button>
             <button type="button" class="btn btn-sm btn-3d-primary px-3" data-act="addP4">➕ Thêm máy</button>
-        </div>
+        </div>`}
     </div>
     <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table" style="min-width:1080px">
     <thead><tr><th>Máy số</th><th>Mã hàng</th><th>Đổi mã? (so lần trước)</th>${IN_P4_COLS.map(([, t]) => `<th>${t}</th>`).join('')}<th>KẾT QUẢ (tự)</th><th>Ảnh lỗi</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
@@ -571,46 +582,47 @@ function inRenderP4() {
     rows.forEach(([id, r]) => {
         let p = `p4/rounds/${rd}/rows/${id}`, kq = inP4Calc(r), dm = inP4DoiMa(rd, r);
         html += `<tr class="${kq === 'NG' || (dm && dm.loai === 'vipham') ? 'in-row-bad' : ''}">
-            <td>${inInput(p + '/may', r.may, { cls: 'in-w60' })}</td>
-            <td>${inInput(p + '/maHang', r.maHang, { cls: 'in-w140', attr: 'list="inMaHangList" autocomplete="off"' })}</td>
+            <td>${inInput(p + '/may', r.may, { cls: 'in-w60', ro: locked })}</td>
+            <td>${inInput(p + '/maHang', r.maHang, { cls: 'in-w140', attr: 'list="inMaHangList" autocomplete="off"', ro: locked })}</td>
             <td style="min-width:170px">${inP4DoiMaHtml(dm)}</td>
-            ${IN_P4_COLS.map(([k]) => `<td>${inCycNg(p + '/' + k, r[k])}</td>`).join('')}
+            ${IN_P4_COLS.map(([k]) => `<td>${inCycNg(p + '/' + k, r[k], locked)}</td>`).join('')}
             <td>${kq === 'OK' ? '<span class="in-tag ok">OK</span>' : kq === 'NG' ? `<span class="in-tag ng">NG</span><div class="small text-danger fw-bold mt-1">DỪNG MÁY</div>` : '—'}</td>
-            <td style="min-width:110px">${inP4ImgCell(p, r, rd)}</td>
-            <td>${inInput(p + '/ghiChu', r.ghiChu, { cls: 'in-w160' })}</td>
-            <td>${inDel(p, 'máy')}</td></tr>`;
+            <td style="min-width:110px">${inP4ImgCell(p, r, rd, locked)}</td>
+            <td>${inInput(p + '/ghiChu', r.ghiChu, { cls: 'in-w160', ro: locked })}</td>
+            <td>${locked ? '' : inDel(p, 'máy')}</td></tr>`;
     });
     let maList = (typeof dmDeco !== 'undefined' && dmDeco.sp) ? Object.values(dmDeco.sp).filter(Boolean).map(x => `<option value="${inEsc(x.ma_san_pham)}">${inEsc(x.ten_san_pham || '')}</option>`).join('') : '';
     html += `</tbody></table></div><datalist id="inMaHangList">${maList}</datalist>
-    <div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-3d-emerald px-3" data-act="p4AllOk">✅ Hoàn thành vòng kiểm – tự đánh OK các máy còn để trống</button></div>`;
+    ${locked ? '' : `<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-3d-emerald px-3" data-act="p4AllOk">✅ Hoàn thành vòng kiểm – tự đánh OK các máy còn để trống</button></div>`}`;
     return html;
 }
 
 // Ảnh lỗi NG cho P4 (QC đi kiểm) — tái dùng compressImage()/previewDefectImage() của image-service.js,
 // ghi qua inWrite() để vào đúng nhánh p4/rounds/{rd}/rows/{id} của xưởng in.
-function inP4ImgCell(p, r, rd) {
+function inP4ImgCell(p, r, rd, locked) {
     let imgUrl = r.img || '', driveUrl = r.driveUrl || '', driveFile = r.driveFile || '';
     let title = `Máy ${inEsc(r.may || '-')} (${inEsc(inDate())} ${inEsc(inShift())} - vòng ${inEsc(rd)}) - Mã: ${inEsc(r.maHang || '-')}`;
     if (imgUrl) {
         return `<div class="d-flex align-items-center justify-content-center gap-1">
             <img src="${inEsc(imgUrl)}" class="rounded border border-info shadow-sm" style="width:28px;height:28px;object-fit:cover;cursor:pointer;" onclick="previewDefectImage('${inEsc(imgUrl)}', '${title}')" title="Bấm để xem ảnh">
-            <div class="btn-group btn-group-sm">
+            ${locked ? '' : `<div class="btn-group btn-group-sm">
                 <label class="btn btn-xs btn-outline-warning py-0 px-1 m-0" style="font-size:9px;cursor:pointer;" title="Đổi ảnh">
                     🔄<input type="file" accept="image/*" style="display:none;" onchange="handleInP4DefectImageUpload(this, '${p}', '${inEsc(r.may)}', '${inEsc(r.maHang)}')">
                 </label>
                 <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:9px;" onclick="removeInP4DefectImage('${p}')" title="Xóa ảnh">🗑️</button>
-            </div>
+            </div>`}
         </div>`;
     } else if (driveUrl || driveFile) {
         let viewTarget = driveUrl || driveFile;
         return `<div class="d-flex align-items-center justify-content-center gap-1">
             <button type="button" class="btn btn-xs btn-3d-primary rounded-pill py-0 px-2 shadow-sm" style="font-size:9.5px;" onclick="previewDefectImage('${inEsc(viewTarget)}', '${title}')" title="Bấm để xem ảnh">🖼️ Xem</button>
-            <label class="btn btn-xs btn-outline-warning py-0 px-1 m-0" style="font-size:9px;cursor:pointer;" title="Tải ảnh mới / Đổi ảnh">
+            ${locked ? '' : `<label class="btn btn-xs btn-outline-warning py-0 px-1 m-0" style="font-size:9px;cursor:pointer;" title="Tải ảnh mới / Đổi ảnh">
                 🔄<input type="file" accept="image/*" style="display:none;" onchange="handleInP4DefectImageUpload(this, '${p}', '${inEsc(r.may)}', '${inEsc(r.maHang)}')">
             </label>
-            <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:9px;" onclick="removeInP4DefectImage('${p}')" title="Xóa ảnh lỗi">🗑️</button>
+            <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:9px;" onclick="removeInP4DefectImage('${p}')" title="Xóa ảnh lỗi">🗑️</button>`}
         </div>`;
     }
+    if (locked) return `<span class="opacity-50 small">—</span>`;
     return `<label class="btn btn-xs btn-outline-info rounded-pill py-0 px-2 shadow-sm" style="font-size:10px;cursor:pointer;" title="Chụp / Tải ảnh lỗi NG">
         📸 Ảnh
         <input type="file" accept="image/*" style="display:none;" onchange="handleInP4DefectImageUpload(this, '${p}', '${inEsc(r.may)}', '${inEsc(r.maHang)}')">
@@ -843,6 +855,14 @@ function inOnChange(e) {
     }
     let p = el.getAttribute('data-p');
     if (!p) return;
+    // Khóa SỬA cho vòng P4 đã quá khung giờ (xem inP4RoundLocked) – input đã render readonly,
+    // chặn thêm ở đây để không ghi đè nếu readonly bị qua mặt (vd. tự fill, kéo-thả).
+    let r4 = p.match(/^p4\/rounds\/([^/]+)\//);
+    if (r4 && inP4RoundLocked(r4[1])) {
+        inToast(`🔒 Vòng ${r4[1]} đã quá khung giờ và đã có kết quả – khóa, không thể sửa.`, true);
+        inScheduleRender();
+        return;
+    }
     let v = el.type === 'checkbox' ? el.checked : el.value.trim();
     inWrite(p, v);
     // Ghi nhận thời điểm QC ký mẫu đầu bị mất hiệu lực khi kết quả 5 sp thay đổi về NG
@@ -855,22 +875,23 @@ function inOnClick(e) {
     let act = b.dataset.act, path = b.dataset.path, v = b.dataset.v;
     if (!checkAuthOrAlert()) return;
     let t = Date.now();
+    // Khóa SỬA cho vòng P4 đã quá khung giờ (nhưng luôn cho phép XEM – xem case 'round' bên dưới
+    // và inP4RoundLocked()). Chặn trước mọi thao tác ghi dữ liệu vào đúng vòng đang khóa, dù thao
+    // tác lấy path (ô máy trong bảng) hay dùng inP4Round hiện tại (nút đầu vòng / nút cuối bảng).
+    {
+        let p4EditActsWithPath = ['cyc', 'cycNg', 'now', 'clr', 'unsign', 'del'];
+        let p4EditActsOnRound = ['addP4', 'p4Prev', 'p4FromP3', 'p4AllOk'];
+        let lockedRd = null;
+        if (p4EditActsOnRound.includes(act)) lockedRd = inP4Round;
+        else if (path && p4EditActsWithPath.includes(act)) { let r4 = path.match(/^p4\/rounds\/([^/]+)\//); if (r4) lockedRd = r4[1]; }
+        if (lockedRd && inP4RoundLocked(lockedRd)) {
+            inToast(`🔒 Vòng ${lockedRd} đã quá khung giờ và đã có kết quả – khóa, không thể sửa. Chuyển sang vòng đang đến hạn để nhập.`, true);
+            return;
+        }
+    }
     switch (act) {
         case 'sub': inSub = v; break;
-        case 'round': {
-            // Chống bấm nhầm khung giờ: vòng đã có kết quả và không còn là vòng đến hạn hiện tại thì
-            // KHÓA CỨNG (không hỏi lại bằng confirm, tránh thao tác viên bấm nhầm "Đồng ý" trên hộp thoại),
-            // chỉ báo bằng toast rồi dừng, không cho mở để sửa đè lên kết quả cũ.
-            if (v !== inP4Round) {
-                let hasDataChk = inRows(inData.p4?.rounds?.[v]?.rows).some(([, r]) => inP4Calc(r) !== '');
-                if (hasDataChk && v !== inP4ExpectedRound()) {
-                    inToast(`🔒 Vòng ${v} đã quá khung giờ và đã có kết quả – khóa, không thể mở lại để sửa.`, true);
-                    return;
-                }
-            }
-            inP4Round = v;
-            break;
-        }
+        case 'round': inP4Round = v; break;
         case 'cyc': {
             let cur = inGet(path);
             inWrite(path, !cur ? 'OK' : cur === 'OK' ? 'NG' : null);
