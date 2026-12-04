@@ -702,6 +702,19 @@ function inRenderOqc(s) {
         <label>Người kiểm mặc định ${inInput('oqc/header/nguoiKiem', h.nguoiKiem, { cls: 'in-w140', ph: 'Họ tên' })}</label>
         <button type="button" class="btn btn-sm btn-3d-primary px-3 ms-auto" data-act="addOqc">➕ Thêm lượt kiểm</button>
     </div>
+    <div class="in-panel mb-2">
+        <div class="in-panel-h">📷 Tải ảnh báo cáo OQC viết tay → AI tự đọc &amp; điền sẵn</div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-1 mb-1">
+            <label class="btn btn-sm btn-3d-primary m-0 px-3" style="cursor:pointer;" title="Chụp hoặc chọn 1-6 ảnh tờ &quot;BÁO CÁO KIỂM OQC HÀNG NGÀY&quot; viết tay; AI đọc và điền sẵn các dòng bên dưới để đối chiếu trước khi nhập">
+                📷 Chụp / chọn ảnh báo cáo
+                <input type="file" accept="image/*" multiple style="display:none;" onchange="inOqcAiChonAnh(this)">
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="if(typeof dkAiCaiDat==='function')dkAiCaiDat(); else alert('Chưa tải xong js/dk-mo-rong.js');" title="Cài khóa API cho AI đọc ảnh (dùng chung toàn hệ thống, cài 1 lần)">⚙️ Khóa AI</button>
+            <span class="small fw-bold" id="inOqcAiTrangThai"></span>
+        </div>
+        <div class="small opacity-75">AI chỉ điền sẵn để đối chiếu, KHÔNG tự lưu. Nhớ chọn đúng <b>Ngày + Ca</b> ở trên (khớp "Ngày kiểm" trên tờ giấy) trước khi bấm "Nhập vào OQC" bên dưới.</div>
+        ${(inOqcAiRows && inOqcAiRows.length) ? inOqcAiReviewHtml() : ''}
+    </div>
     <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table" style="min-width:780px">
     <thead><tr><th>#</th><th>Giờ kiểm</th><th>Mã hàng kiểm tra</th><th>SL kiểm tra</th><th>SL NG</th><th>Tỷ lệ NG</th><th>Người kiểm</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
     if (!rows.length) html += `<tr><td colspan="9" class="opacity-75 py-3">Chưa có lượt kiểm OQC nào trong ca.</td></tr>`;
@@ -788,6 +801,158 @@ function inOqcDrawChart() {
             }
         }
     });
+}
+
+// ===================== OQC: TẢI ẢNH BÁO CÁO VIẾT TAY -> AI TỰ ĐỌC & ĐIỀN SẴN =====================
+// Dùng lại hạ tầng AI đọc ảnh chung của js/dk-mo-rong.js (dkAiCfg/dkAnhNen/dkAiGoi – khóa API Claude/Gemini
+// lưu ở Firebase system_config/ai_doc_anh, dùng chung toàn hệ thống QC). AI chỉ ĐIỀN SẴN vào 1 bảng tạm
+// (inOqcAiRows) để người dùng đối chiếu lại với tờ giấy gốc rồi mới bấm "Nhập vào OQC" – không tự lưu thẳng
+// lên Firebase, tránh sai số do AI đọc nhầm mà không ai kiểm lại.
+let inOqcAiRows = null;      // mảng dòng AI đọc được, CHƯA lưu Firebase: {gio, maHang, slKiem, ok, ng, ghiChu}
+let inOqcAiMeta = null;      // {ngayKiem, boPhan, nguoiKiem, ghiChuChung}
+
+function inOqcAiPrompt() {
+    return `Bạn đọc ảnh chụp 1 tờ "BÁO CÁO KIỂM OQC HÀNG NGÀY" viết tay của xưởng in (in tampon), tiếng Việt. Tờ giấy có các ô "Ngày kiểm", "Bộ Phận", "Người kiểm", và 1 bảng gồm các cột: STT, Giờ kiểm, Tên sản phẩm / Mã SP, Số lượng kiểm, OK, NG, Ghi chú.
+
+Quy tắc đọc:
+- "Giờ kiểm" có thể chỉ ghi 1 lần ở dòng đầu cho cả 1 khung giờ, áp dụng chung cho các dòng liền sau không ghi giờ riêng – khi đó LẶP LẠI giờ đó cho các dòng con, trả nguyên văn như viết (vd "7h-16h30" hoặc "08:00").
+- Cột "Tên sản phẩm / Mã SP" ghi dạng "Tên / Mã": tách riêng ra 2 trường ten_sp và ma_sp. Có thể có hậu tố trong ngoặc như "(Tai)", "(chân)", "(đầu)" – giữ nguyên hậu tố này trong ten_sp.
+- Cột NG hoặc OK có thể ghi số, hoặc ghi chữ "OK"/"ok" nghĩa là KHÔNG CÓ hàng lỗi (= 0). Khi ghi chữ OK thì trả về số 0 cho cột đó.
+- Cột "Số lượng kiểm" hoặc "OK" có thể bỏ trống hoặc ghi chữ (vd "Hàng sửa") khi dòng đó là kiểm riêng hàng đã sửa, không phải kiểm theo lô – khi đó để trống số không rõ ("") và ghi nguyên văn chữ đó vào ghi_chu của dòng, KHÔNG được tự bịa số.
+- Ô "Ghi chú" có thể ghi tắt "nt" hoặc dấu nháy (") nghĩa là LẶP LẠI ghi chú của dòng/nhóm liền trước – khi đó trả về ĐÚNG NGUYÊN VĂN ghi chú đã lặp lại đó (không trả "nt").
+- Chỉ trả số/chữ đọc được RÕ RÀNG trên ảnh. Không đoán, không suy luận nếu không chắc – bỏ qua (để trống) trường đó.
+
+Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
+{"ngay_kiem": "<như viết trên giấy, vd DD/MM/YY>", "bo_phan": "<như trên giấy>", "nguoi_kiem": "<như trên giấy, hoặc rỗng nếu chữ ký không đọc được>", "rows": [{"gio": "...", "ten_sp": "...", "ma_sp": "...", "sl_kiem": <số hoặc "">, "ok": <số hoặc "">, "ng": <số hoặc "">, "ghi_chu": "..."}], "ghi_chu_chung": "<ghi chú chung nếu có, hoặc rỗng>"}`;
+}
+
+// Chuẩn hóa ngày viết tay kiểu DD/MM/YY hoặc DD-MM-YYYY... về YYYY-MM-DD; trả '' nếu không nhận dạng được
+function inOqcNgayChuan(s) {
+    s = String(s || '').trim();
+    let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+    if (!m) return '';
+    let [, d, mo, y] = m;
+    if (y.length === 2) y = (parseInt(y, 10) > 70 ? '19' : '20') + y;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+async function inOqcAiChonAnh(input) {
+    let files = [...(input.files || [])].slice(0, 6);
+    input.value = '';
+    if (!files.length || !checkAuthOrAlert()) return;
+    if (typeof dkAiCfg === 'undefined' || !dkAiCfg || !dkAiCfg.key) {
+        alert('⚠️ Chưa cài khóa API cho AI đọc ảnh. Bấm "⚙️ Khóa AI" để cài (làm 1 lần, dùng chung toàn hệ thống).');
+        if (typeof dkAiCaiDat === 'function') dkAiCaiDat();
+        return;
+    }
+    let tt = document.getElementById('inOqcAiTrangThai');
+    let bao = (t, mau) => { if (tt) { tt.textContent = t; tt.style.color = mau || ''; } };
+    let t0 = Date.now(), dem = null;
+    try {
+        bao(`⏳ Đang chuẩn bị ${files.length} ảnh...`);
+        dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây`), 1000);
+        let anh = await Promise.all(files.map(dkAnhNen));
+        let kq = await dkAiGoi(anh, inOqcAiPrompt());
+        clearInterval(dem);
+        let raw = kq.raw || {};
+        let rows = Array.isArray(raw.rows) ? raw.rows : [];
+        if (!rows.length) { bao('⚠️ AI không đọc được dòng nào từ ảnh. Thử chụp lại gần, rõ và đủ ánh sáng hơn.', '#f59e0b'); return; }
+        let laChu0 = v => typeof v === 'string' && /^(ok|đạt|dat)$/i.test(v.trim());
+        inOqcAiMeta = {
+            ngayKiem: inOqcNgayChuan(raw.ngay_kiem),
+            boPhan: String(raw.bo_phan || '').trim(),
+            nguoiKiem: String(raw.nguoi_kiem || '').trim(),
+            ghiChuChung: String(raw.ghi_chu_chung || '').trim()
+        };
+        inOqcAiRows = rows.map(r => {
+            let ten = String(r.ten_sp || '').trim(), ma = String(r.ma_sp || '').trim();
+            let ok = laChu0(r.ok) ? 0 : r.ok, ng = laChu0(r.ng) ? 0 : r.ng;
+            return {
+                gio: String(r.gio || '').trim(),
+                maHang: [ten, ma].filter(Boolean).join(' / '),
+                slKiem: (r.sl_kiem === '' || r.sl_kiem == null) ? '' : r.sl_kiem,
+                ok: (ok === '' || ok == null) ? '' : ok,
+                ng: (ng === '' || ng == null) ? '' : ng,
+                ghiChu: String(r.ghi_chu || '').trim()
+            };
+        });
+        let giay = Math.round((Date.now() - t0) / 1000);
+        bao(`✅ AI đã đọc ${inOqcAiRows.length} dòng sau ${giay} giây – đối chiếu lại với tờ giấy rồi bấm "Nhập vào OQC" bên dưới.`, '#10b981');
+        inScheduleRender();
+    } catch (e) {
+        clearInterval(dem);
+        console.warn('AI đọc ảnh OQC lỗi:', e);
+        bao('❌ AI đọc ảnh lỗi: ' + (e && e.message), '#ef4444');
+    }
+}
+
+function inOqcAiEdit(i, field, val) {
+    if (!inOqcAiRows || !inOqcAiRows[i]) return;
+    inOqcAiRows[i][field] = val;
+    inScheduleRender();
+}
+function inOqcAiXoaDong(i) {
+    if (!inOqcAiRows) return;
+    inOqcAiRows.splice(i, 1);
+    inScheduleRender();
+}
+function inOqcAiThemDong() {
+    if (!inOqcAiRows) inOqcAiRows = [];
+    inOqcAiRows.push({ gio: '', maHang: '', slKiem: '', ok: '', ng: '', ghiChu: '' });
+    inScheduleRender();
+}
+function inOqcAiHuy() {
+    inOqcAiRows = null; inOqcAiMeta = null;
+    inScheduleRender();
+}
+function inOqcAiXacNhan() {
+    if (!checkAuthOrAlert() || !inOqcAiRows || !inOqcAiRows.length) return;
+    let m = inOqcAiMeta || {};
+    if (m.ngayKiem && m.ngayKiem !== inDate()) {
+        if (!confirm(`⚠️ Ngày kiểm AI đọc được trên giấy (${m.ngayKiem}) khác với Ngày đang chọn ở trên (${inDate()}).\nVẫn nhập các dòng này vào ngày/ca đang chọn (${inDate()} – ${inShift() === 'NGAY' ? 'Ca Ngày' : 'Ca Đêm'})?`)) return;
+    }
+    let hdr = inData.oqc?.header || {};
+    if (!hdr.nguoiKiem && m.nguoiKiem) inWrite('oqc/header/nguoiKiem', m.nguoiKiem);
+    let n = 0;
+    inOqcAiRows.forEach(r => {
+        if (!String(r.maHang || '').trim() && !String(r.gio || '').trim() && inNum(r.slKiem) == null && inNum(r.ng) == null) return; // bỏ dòng rỗng hoàn toàn
+        let id = inId();
+        inWrite(`oqc/rows/${id}`, {
+            t: Date.now(), gio: r.gio || '', maHang: r.maHang || '',
+            slKiem: inNum(r.slKiem), slNg: inNum(r.ng), nguoiKiem: '', ghiChu: r.ghiChu || ''
+        });
+        n++;
+    });
+    inOqcAiRows = null; inOqcAiMeta = null;
+    inToast(`✅ Đã nhập ${n} lượt kiểm OQC từ ảnh vào ${inDate()} – ${inShift() === 'NGAY' ? 'Ca Ngày' : 'Ca Đêm'}.`);
+    inScheduleRender();
+}
+
+function inOqcAiReviewHtml() {
+    let m = inOqcAiMeta || {};
+    let mism = inDate() && m.ngayKiem && inDate() !== m.ngayKiem;
+    let html = `<div class="in-note mt-2">🤖 AI đọc được: Ngày kiểm <b>${inEsc(m.ngayKiem || '(không đọc được)')}</b>${mism ? ` <span class="text-danger fw-bold">⚠️ khác với Ngày đang chọn ở trên (${inEsc(inDate())}) – kiểm tra lại!</span>` : ''} · Bộ phận <b>${inEsc(m.boPhan || '')}</b> · Người kiểm <b>${inEsc(m.nguoiKiem || '(không đọc được)')}</b>${m.ghiChuChung ? ` · Ghi chú: ${inEsc(m.ghiChuChung)}` : ''}</div>
+    <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table mt-1" style="min-width:820px">
+    <thead><tr><th>Giờ kiểm</th><th>Mã hàng kiểm tra</th><th>SL kiểm tra</th><th>SL NG</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
+    inOqcAiRows.forEach((r, i) => {
+        let slNum = inNum(r.slKiem), okNum = inNum(r.ok), ngNum = inNum(r.ng);
+        let mismatch = (okNum != null && ngNum != null && slNum != null && Math.abs((okNum + ngNum) - slNum) > 0.001);
+        html += `<tr class="${mismatch ? 'in-row-bad' : ''}">
+            <td><input type="text" class="form-control form-control-sm in-w95" value="${inEsc(r.gio)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'gio',this.value)"></td>
+            <td><input type="text" class="form-control form-control-sm in-w160" value="${inEsc(r.maHang)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'maHang',this.value)"></td>
+            <td><input type="number" min="0" class="form-control form-control-sm in-w80" value="${inEsc(r.slKiem)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'slKiem',this.value)"></td>
+            <td><input type="number" min="0" class="form-control form-control-sm in-w80" value="${inEsc(r.ng)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'ng',this.value)">${mismatch ? `<div class="small text-danger fw-bold">AI đọc OK=${inEsc(r.ok)} – OK+NG≠SL?</div>` : ''}</td>
+            <td><input type="text" class="form-control form-control-sm in-w160" value="${inEsc(r.ghiChu)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'ghiChu',this.value)"></td>
+            <td><button type="button" class="in-mini in-del" onclick="inOqcAiXoaDong(${i})" title="Bỏ dòng này">🗑</button></td>
+        </tr>`;
+    });
+    html += `</tbody></table></div>
+    <div class="d-flex gap-2 flex-wrap mt-1">
+        <button type="button" class="btn btn-sm btn-3d-emerald px-3" onclick="inOqcAiXacNhan()">✅ Nhập ${inOqcAiRows.length} dòng vào OQC (ca đang chọn)</button>
+        <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" onclick="inOqcAiThemDong()">➕ Thêm dòng (nếu AI bỏ sót)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="inOqcAiHuy()">✖ Bỏ qua, không nhập</button>
+    </div>`;
+    return html;
 }
 
 // ---------- P5 DỪNG MÁY ----------

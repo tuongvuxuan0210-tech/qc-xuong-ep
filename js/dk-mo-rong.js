@@ -219,7 +219,10 @@ async function dkAiGoiCore(anh, cauHoi, signal) {
     let m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('AI không trả về dữ liệu đọc được.');
     let kq = JSON.parse(m[0]);
-    return { giaTri: (kq && kq.gia_tri) || {}, model: String((kq && kq.model_may) || '').trim(), ghiChu: (kq && kq.ghi_chu) || '' };
+    // "raw" giữ nguyên đối tượng JSON gốc AI trả về – dùng cho những nơi gọi dkAiGoi() với một
+    // prompt có cấu trúc trả về KHÁC với {gia_tri, model_may, ghi_chu} của trang đọc màn hình máy ép
+    // (vd. OQC xưởng in đọc tờ báo cáo viết tay, trả về {ngay_kiem, rows: [...], ...} – xem js/tab-in.js).
+    return { giaTri: (kq && kq.gia_tri) || {}, model: String((kq && kq.model_may) || '').trim(), ghiChu: (kq && kq.ghi_chu) || '', raw: kq };
 }
 
 async function dkAiChonAnh(input, cheDo) {
