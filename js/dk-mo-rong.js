@@ -234,8 +234,12 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
                     if (!text) loiCuoi = new Error('Gemini (' + mg + ') không trả về nội dung');
                     break;
                 }
-                loiCuoi = new Error((j.error && j.error.message) || ('Gemini API lỗi ' + r.status));
-                console.warn('Gemini', mg, r.status, loiCuoi.message);
+                // Ghép thêm status/details của Google (khi có) vào message để hiện thẳng lên màn hình cho
+                // người dùng đọc được luôn, không cần mở DevTools mới biết lỗi cụ thể là gì.
+                let errObj = j.error || {};
+                let chiTietThem = [errObj.status, errObj.details ? JSON.stringify(errObj.details) : ''].filter(Boolean).join(' – ');
+                loiCuoi = new Error((errObj.message || ('Gemini API lỗi ' + r.status)) + (chiTietThem ? ' [' + chiTietThem + ']' : ''));
+                console.warn('Gemini', mg, r.status, j);
                 if (r.status === 404 || r.status === 400 && /model/i.test(loiCuoi.message)) break;   // model không tồn tại -> sang model khác
                 if (![429, 500, 503].includes(r.status)) throw loiCuoi;                             // lỗi khóa/quyền -> báo ngay
             }
