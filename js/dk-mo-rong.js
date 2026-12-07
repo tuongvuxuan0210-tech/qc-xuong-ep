@@ -152,34 +152,53 @@ Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
 {"gia_tri": {"<id>": <số>, ...}, "model_may": "<model máy nếu thấy, hoặc chuỗi rỗng>", "ghi_chu": "<ghi chú ngắn nếu có, hoặc chuỗi rỗng>"}`;
 }
 
-const DK_AI_HAN_GIAY = 120; // quá hạn này thì dừng chờ và báo lỗi
-async function dkAiGoi(anh, cauHoi) {
+const DK_AI_HAN_GIAY = 150; // quá hạn 1 lượt gọi (nới từ 120 lên 150 – ảnh nhiều trang/prompt dài có thể cần hơn)
+async function dkAiGoiMotLuot(anh, cauHoi) {
     let ctl = new AbortController(), hen = setTimeout(() => ctl.abort(), DK_AI_HAN_GIAY * 1000);
     try { return await dkAiGoiCore(anh, cauHoi, ctl.signal); }
     catch (e) {
-        if (e && e.name === 'AbortError') throw new Error(`AI không phản hồi sau ${DK_AI_HAN_GIAY} giây (mạng chậm hoặc dịch vụ AI quá tải) – thử lại`);
+        if (e && e.name === 'AbortError') throw new Error(`AI không phản hồi sau ${DK_AI_HAN_GIAY} giây (mạng chậm hoặc dịch vụ AI quá tải)`);
         if (e instanceof TypeError) throw new Error('Không kết nối được dịch vụ AI (mất mạng hoặc bị chặn) – ' + e.message);
         throw e;
     } finally { clearTimeout(hen); }
+}
+// Gọi AI đọc ảnh – TỰ ĐỘNG THỬ LẠI 1 LẦN nếu lượt đầu bị timeout/mất mạng (hay gặp khi mạng chậm
+// hoặc dịch vụ AI quá tải thoáng qua), để người dùng không phải tự bấm lại ngay khi gặp lỗi tạm thời.
+async function dkAiGoi(anh, cauHoi) {
+    try {
+        return await dkAiGoiMotLuot(anh, cauHoi);
+    } catch (e) {
+        if (!/không phản hồi sau|Không kết nối được/.test((e && e.message) || '')) throw e;
+        dkAiBaoTien('⏳ Lượt đầu không phản hồi kịp – đang tự thử lại...');
+        try { return await dkAiGoiMotLuot(anh, cauHoi); }
+        catch (e2) { throw new Error((e2 && e2.message) + ' (đã tự thử lại 1 lần, vẫn lỗi) – thử lại sau ít phút'); }
+    }
 }
 
 async function dkAiGoiCore(anh, cauHoi, signal) {
     let cfg = dkAiCfg, text = '';
     if (cfg.loai === 'claude') {
-        let r = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST', signal,
-            headers: {
-                'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01',
-                'anthropic-dangerous-direct-browser-access': 'true'
-            },
-            body: JSON.stringify({
-                model: cfg.model || DK_AI_MODEL.claude, max_tokens: 2500,
-                messages: [{ role: 'user', content: anh.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })).concat([{ type: 'text', text: cauHoi }]) }]
-            })
-        });
-        let j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error((j.error && j.error.message) || ('Claude API lỗi ' + r.status));
-        text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+        // Claude quá tải (429/500/529 "overloaded_error"/503) -> chờ rồi thử lại, như nhánh Gemini bên dưới
+        let loiCuoi = null;
+        for (let lan = 0; lan < 2 && !text; lan++) {
+            if (lan > 0) { dkAiBaoTien('Claude quá tải – thử lại...'); await new Promise(res => setTimeout(res, 3000)); }
+            let r = await fetch('https://api.anthropic.com/v1/messages', {
+                method: 'POST', signal,
+                headers: {
+                    'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01',
+                    'anthropic-dangerous-direct-browser-access': 'true'
+                },
+                body: JSON.stringify({
+                    model: cfg.model || DK_AI_MODEL.claude, max_tokens: 2500,
+                    messages: [{ role: 'user', content: anh.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })).concat([{ type: 'text', text: cauHoi }]) }]
+                })
+            });
+            let j = await r.json().catch(() => ({}));
+            if (r.ok) { text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join(''); break; }
+            loiCuoi = new Error((j.error && j.error.message) || ('Claude API lỗi ' + r.status));
+            if (![429, 500, 529, 503].includes(r.status)) throw loiCuoi;   // lỗi khóa/quyền/khác -> báo ngay, không thử lại
+        }
+        if (!text) throw loiCuoi || new Error('Claude không phản hồi');
     } else {
         // Model chính bị quá tải (503/429/500) -> chờ rồi thử lại, sau đó chuyển sang model dự phòng
         let dsModel = [String(cfg.model || DK_AI_MODEL.gemini)];

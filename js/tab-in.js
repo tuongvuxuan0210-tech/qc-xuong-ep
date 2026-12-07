@@ -850,7 +850,9 @@ async function inOqcAiChonAnh(input) {
     let t0 = Date.now(), dem = null;
     try {
         bao(`⏳ Đang chuẩn bị ${files.length} ảnh...`);
-        dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây`), 1000);
+        let tinPhu = '';
+        if (typeof dkAiBaoTien !== 'undefined') dkAiBaoTien = t => { tinPhu = t; };
+        dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây` + (tinPhu ? ' · ' + tinPhu : '')), 1000);
         let anh = await Promise.all(files.map(dkAnhNen));
         let kq = await dkAiGoi(anh, inOqcAiPrompt());
         clearInterval(dem);
