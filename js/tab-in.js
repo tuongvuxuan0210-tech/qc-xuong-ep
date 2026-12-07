@@ -811,19 +811,27 @@ function inOqcDrawChart() {
 let inOqcAiRows = null;      // mảng dòng AI đọc được, CHƯA lưu Firebase: {gio, maHang, slKiem, ok, ng, ghiChu}
 let inOqcAiMeta = null;      // {ngayKiem, boPhan, nguoiKiem, ghiChuChung}
 
+// LƯU Ý: prompt này CHỈ yêu cầu AI chép lại nguyên văn từng ô (transcribe thuần tuý), KHÔNG yêu cầu
+// AI tự suy luận/áp quy tắc nghiệp vụ (lặp giờ, lặp ghi chú "nt", tách tên/mã, đổi "OK" -> 0...).
+// Các quy tắc đó được xử lý bằng code JS ở inOqcAiChonAnh bên dưới. Lý do: với ảnh OQC (1 bảng nhiều
+// dòng, chữ viết tay), yêu cầu AI vừa đọc vừa suy luận nghiệp vụ trong 1 lượt khiến model xử lý rất lâu
+// (có lúc treo không phản hồi), trong khi tính năng đọc màn hình máy (dkAiPrompt) không bị vì không yêu
+// cầu suy luận nghiệp vụ nhiều dòng như vậy. Tách bước giúp AI trả lời nhanh hơn nhiều.
 function inOqcAiPrompt() {
     return `Bạn đọc ảnh chụp 1 tờ "BÁO CÁO KIỂM OQC HÀNG NGÀY" viết tay của xưởng in (in tampon), tiếng Việt. Tờ giấy có các ô "Ngày kiểm", "Bộ Phận", "Người kiểm", và 1 bảng gồm các cột: STT, Giờ kiểm, Tên sản phẩm / Mã SP, Số lượng kiểm, OK, NG, Ghi chú.
 
-Quy tắc đọc:
-- "Giờ kiểm" có thể chỉ ghi 1 lần ở dòng đầu cho cả 1 khung giờ, áp dụng chung cho các dòng liền sau không ghi giờ riêng – khi đó LẶP LẠI giờ đó cho các dòng con, trả nguyên văn như viết (vd "7h-16h30" hoặc "08:00").
-- Cột "Tên sản phẩm / Mã SP" ghi dạng "Tên / Mã": tách riêng ra 2 trường ten_sp và ma_sp. Có thể có hậu tố trong ngoặc như "(Tai)", "(chân)", "(đầu)" – giữ nguyên hậu tố này trong ten_sp.
-- Cột NG hoặc OK có thể ghi số, hoặc ghi chữ "OK"/"ok" nghĩa là KHÔNG CÓ hàng lỗi (= 0). Khi ghi chữ OK thì trả về số 0 cho cột đó.
-- Cột "Số lượng kiểm" hoặc "OK" có thể bỏ trống hoặc ghi chữ (vd "Hàng sửa") khi dòng đó là kiểm riêng hàng đã sửa, không phải kiểm theo lô – khi đó để trống số không rõ ("") và ghi nguyên văn chữ đó vào ghi_chu của dòng, KHÔNG được tự bịa số.
-- Ô "Ghi chú" có thể ghi tắt "nt" hoặc dấu nháy (") nghĩa là LẶP LẠI ghi chú của dòng/nhóm liền trước – khi đó trả về ĐÚNG NGUYÊN VĂN ghi chú đã lặp lại đó (không trả "nt").
-- Chỉ trả số/chữ đọc được RÕ RÀNG trên ảnh. Không đoán, không suy luận nếu không chắc – bỏ qua (để trống) trường đó.
+CHỈ CHÉP LẠI NGUYÊN VĂN từng ô cho mỗi dòng trong bảng, KHÔNG suy luận, KHÔNG tự điền thay, KHÔNG bỏ qua dòng nào – ô nào bỏ trống trên giấy thì trả về chuỗi rỗng "":
+- "gio": nguyên văn ô Giờ kiểm của dòng đó (để "" nếu dòng đó không ghi giờ riêng).
+- "sp": nguyên văn CẢ ô "Tên sản phẩm / Mã SP" của dòng đó (giữ nguyên dấu "/" và mọi ký tự, kể cả hậu tố trong ngoặc như "(Tai)").
+- "sl_kiem": nguyên văn ô Số lượng kiểm (có thể là số hoặc chữ).
+- "ok": nguyên văn ô OK (có thể là số hoặc chữ như "OK"/"ok").
+- "ng": nguyên văn ô NG (có thể là số hoặc chữ).
+- "ghi_chu": nguyên văn ô Ghi chú (kể cả khi chỉ viết tắt "nt" hoặc dấu nháy ", cứ chép đúng như vậy, không tự suy luận lặp lại).
+
+Chỉ chép lại chữ/số ĐỌC RÕ RÀNG trên ảnh. Nếu không chắc chắn thì để trống ("") thay vì đoán.
 
 Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
-{"ngay_kiem": "<như viết trên giấy, vd DD/MM/YY>", "bo_phan": "<như trên giấy>", "nguoi_kiem": "<như trên giấy, hoặc rỗng nếu chữ ký không đọc được>", "rows": [{"gio": "...", "ten_sp": "...", "ma_sp": "...", "sl_kiem": <số hoặc "">, "ok": <số hoặc "">, "ng": <số hoặc "">, "ghi_chu": "..."}], "ghi_chu_chung": "<ghi chú chung nếu có, hoặc rỗng>"}`;
+{"ngay_kiem": "<như viết trên giấy, vd DD/MM/YY>", "bo_phan": "<như trên giấy>", "nguoi_kiem": "<như trên giấy, hoặc rỗng nếu chữ ký không đọc được>", "rows": [{"gio": "...", "sp": "...", "sl_kiem": "...", "ok": "...", "ng": "...", "ghi_chu": "..."}], "ghi_chu_chung": "<ghi chú chung nếu có, hoặc rỗng>"}`;
 }
 
 // Chuẩn hóa ngày viết tay kiểu DD/MM/YY hoặc DD-MM-YYYY... về YYYY-MM-DD; trả '' nếu không nhận dạng được
@@ -859,23 +867,34 @@ async function inOqcAiChonAnh(input) {
         let raw = kq.raw || {};
         let rows = Array.isArray(raw.rows) ? raw.rows : [];
         if (!rows.length) { bao('⚠️ AI không đọc được dòng nào từ ảnh. Thử chụp lại gần, rõ và đủ ánh sáng hơn.', '#f59e0b'); return; }
+        // Các quy tắc nghiệp vụ dưới đây TRƯỚC ĐÂY bắt AI tự suy luận trong lúc đọc ảnh (lặp giờ, lặp ghi
+        // chú "nt", tách tên/mã, đổi "OK" -> 0) – nay AI chỉ chép nguyên văn, code tự áp quy tắc để AI
+        // trả lời nhanh hơn (xem ghi chú tại inOqcAiPrompt).
         let laChu0 = v => typeof v === 'string' && /^(ok|đạt|dat)$/i.test(v.trim());
+        let laLapLaiGhiChu = v => typeof v === 'string' && /^(nt|"+|″+)$/i.test(v.trim());
         inOqcAiMeta = {
             ngayKiem: inOqcNgayChuan(raw.ngay_kiem),
             boPhan: String(raw.bo_phan || '').trim(),
             nguoiKiem: String(raw.nguoi_kiem || '').trim(),
             ghiChuChung: String(raw.ghi_chu_chung || '').trim()
         };
+        let gioLienTruoc = '', ghiChuLienTruoc = '';
         inOqcAiRows = rows.map(r => {
-            let ten = String(r.ten_sp || '').trim(), ma = String(r.ma_sp || '').trim();
+            let gio = String(r.gio || '').trim();
+            if (gio) gioLienTruoc = gio; else gio = gioLienTruoc;
+            let sp = String(r.sp || '').trim();
+            let [ten, ma] = sp.includes('/') ? sp.split('/').map(s => s.trim()) : [sp, ''];
             let ok = laChu0(r.ok) ? 0 : r.ok, ng = laChu0(r.ng) ? 0 : r.ng;
+            let ghiChu = String(r.ghi_chu || '').trim();
+            if (laLapLaiGhiChu(ghiChu)) ghiChu = ghiChuLienTruoc;
+            else if (ghiChu) ghiChuLienTruoc = ghiChu;
             return {
-                gio: String(r.gio || '').trim(),
+                gio,
                 maHang: [ten, ma].filter(Boolean).join(' / '),
                 slKiem: (r.sl_kiem === '' || r.sl_kiem == null) ? '' : r.sl_kiem,
                 ok: (ok === '' || ok == null) ? '' : ok,
                 ng: (ng === '' || ng == null) ? '' : ng,
-                ghiChu: String(r.ghi_chu || '').trim()
+                ghiChu
             };
         });
         let giay = Math.round((Date.now() - t0) / 1000);

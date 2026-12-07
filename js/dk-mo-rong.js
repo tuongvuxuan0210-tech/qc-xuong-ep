@@ -153,9 +153,9 @@ Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
 }
 
 const DK_AI_HAN_GIAY = 150; // quá hạn 1 lượt gọi (nới từ 120 lên 150 – ảnh nhiều trang/prompt dài có thể cần hơn)
-async function dkAiGoiMotLuot(anh, cauHoi) {
+async function dkAiGoiMotLuot(anh, cauHoi, modelGhiDe) {
     let ctl = new AbortController(), hen = setTimeout(() => ctl.abort(), DK_AI_HAN_GIAY * 1000);
-    try { return await dkAiGoiCore(anh, cauHoi, ctl.signal); }
+    try { return await dkAiGoiCore(anh, cauHoi, ctl.signal, modelGhiDe); }
     catch (e) {
         if (e && e.name === 'AbortError') throw new Error(`AI không phản hồi sau ${DK_AI_HAN_GIAY} giây (mạng chậm hoặc dịch vụ AI quá tải)`);
         if (e instanceof TypeError) throw new Error('Không kết nối được dịch vụ AI (mất mạng hoặc bị chặn) – ' + e.message);
@@ -164,18 +164,22 @@ async function dkAiGoiMotLuot(anh, cauHoi) {
 }
 // Gọi AI đọc ảnh – TỰ ĐỘNG THỬ LẠI 1 LẦN nếu lượt đầu bị timeout/mất mạng (hay gặp khi mạng chậm
 // hoặc dịch vụ AI quá tải thoáng qua), để người dùng không phải tự bấm lại ngay khi gặp lỗi tạm thời.
+// Quan trọng: nếu lượt đầu bị TREO (hết 150 giây mà không có phản hồi, khác với lỗi 429/500/503 trả
+// về nhanh), lặp lại ĐÚNG model đó rất có thể sẽ treo tiếp y hệt - nên với Gemini, lượt thử lại chuyển
+// thẳng sang model dự phòng đầu tiên thay vì thử lại model chính đã treo.
 async function dkAiGoi(anh, cauHoi) {
     try {
         return await dkAiGoiMotLuot(anh, cauHoi);
     } catch (e) {
         if (!/không phản hồi sau|Không kết nối được/.test((e && e.message) || '')) throw e;
-        dkAiBaoTien('⏳ Lượt đầu không phản hồi kịp – đang tự thử lại...');
-        try { return await dkAiGoiMotLuot(anh, cauHoi); }
+        let modelThuLai = (dkAiCfg && dkAiCfg.loai === 'gemini') ? DK_AI_GEMINI_DU_PHONG[0] : undefined;
+        dkAiBaoTien(modelThuLai ? `⏳ Model chính không phản hồi – thử lại bằng ${modelThuLai}...` : '⏳ Lượt đầu không phản hồi kịp – đang tự thử lại...');
+        try { return await dkAiGoiMotLuot(anh, cauHoi, modelThuLai); }
         catch (e2) { throw new Error((e2 && e2.message) + ' (đã tự thử lại 1 lần, vẫn lỗi) – thử lại sau ít phút'); }
     }
 }
 
-async function dkAiGoiCore(anh, cauHoi, signal) {
+async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
     let cfg = dkAiCfg, text = '';
     if (cfg.loai === 'claude') {
         // Claude quá tải (429/500/529 "overloaded_error"/503) -> chờ rồi thử lại, như nhánh Gemini bên dưới
@@ -200,8 +204,9 @@ async function dkAiGoiCore(anh, cauHoi, signal) {
         }
         if (!text) throw loiCuoi || new Error('Claude không phản hồi');
     } else {
-        // Model chính bị quá tải (503/429/500) -> chờ rồi thử lại, sau đó chuyển sang model dự phòng
-        let dsModel = [String(cfg.model || DK_AI_MODEL.gemini)];
+        // Model chính bị quá tải (503/429/500) -> chờ rồi thử lại, sau đó chuyển sang model dự phòng.
+        // modelGhiDe (do dkAiGoi truyền vào khi thử lại sau 1 lượt bị TREO) đứng đầu danh sách thay cho model chính.
+        let dsModel = [String(modelGhiDe || cfg.model || DK_AI_MODEL.gemini)];
         DK_AI_GEMINI_DU_PHONG.forEach(x => { if (!dsModel.includes(x)) dsModel.push(x); });
         let loiCuoi = null;
         for (let mi = 0; mi < dsModel.length && !text; mi++) {
@@ -210,8 +215,10 @@ async function dkAiGoiCore(anh, cauHoi, signal) {
                 if (lan > 0) { dkAiBaoTien(`Model ${mg} quá tải – thử lại...`); await new Promise(r => setTimeout(r, 3000)); }
                 if (mi > 0 && lan === 0) dkAiBaoTien(`Model chính quá tải – chuyển sang ${mg}...`);
                 let genCfg = { responseMimeType: 'application/json' };
-                // Tắt/giảm chế độ "suy nghĩ" của Gemini – đọc số trên ảnh không cần, mà làm chậm nhiều
-                if (/^gemini-2\.5-flash/.test(mg)) genCfg.thinkingConfig = { thinkingBudget: 0 };
+                // Tắt/giảm chế độ "suy nghĩ" của Gemini – đọc ảnh không cần, mà làm chậm nhiều.
+                // Áp dụng cho CẢ model chính lẫn các model dự phòng (gemini-flash-latest, gemini-flash-lite-latest...) –
+                // trước đây chỉ khớp "gemini-2.5-flash"/"gemini-3..9" nên các model dự phòng bị bỏ sót, chạy "suy nghĩ" không giới hạn → rất chậm/treo.
+                if (/^gemini-(2\.5-flash|flash)/.test(mg)) genCfg.thinkingConfig = { thinkingBudget: 0 };
                 else if (/^gemini-[3-9]/.test(mg)) genCfg.thinkingConfig = { thinkingLevel: 'low' };
                 let r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mg)}:generateContent`, {
                     method: 'POST', signal,
