@@ -252,7 +252,6 @@ async function faiTick() {
     try {
         let now = Date.now(), ht = dkCaHienTai(new Date(now)), date = ht.date, ca = ht.ca;
         if (date < (faiCfg.batDau || FAI_BAT_DAU_MAC_DINH)) return;
-        if (typeof dkNgayNghi === 'function' && dkNgayNghi(date)) return;   // ngày nghỉ: không tạo phiếu / không nhắc
         faiNghe(date);
         let ds = await faiDoc(`${FAI_PATH}/${date}`);
         faiStore[date] = ds;
@@ -263,7 +262,6 @@ async function faiTick() {
             for (let m = 1; m <= TOTAL_MACHINES; m++) {
                 let mold = dkKhuonDangChay(date, m, ca);
                 if (!mold) continue;
-                if (typeof dkCoCa === 'function' && !dkCoCa(faiNhom(m).ma, ca)) continue;   // X2 không có ca đêm
                 let cur = nhacCur[`M${m}_${ca}`];
                 let cuaKhuon = faiDsNgay(date).filter(r => parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
                 let coPhieuXoa = Object.values(faiStore[date] || {}).some(r => r && r.daXoa && parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
@@ -308,7 +306,6 @@ async function faiTick() {
             // phiếu của khuôn không còn chạy trên máy -> bỏ qua
             if (r.trangThai === 'cho' && dkKhuonDangChay(date, r.may, ca) && dkKhuonDangChay(date, r.may, ca) !== r.moldId) continue;
             let nhom = faiNhom(r.may).ma;
-            if (typeof dkCoCa === 'function' && !dkCoCa(nhom, ca)) continue;                  // X2 không có ca đêm
             if (r.trangThai === 'cho' && now > (r.taoLuc || 0) + FAI_HAN_PHUT * 60000) {
                 if (await dkNhacGiuCho(date, `FAI_${id}`, now))
                     viec[nhom].cho.push(`  • ${qcTenMay(r.may)} – khuôn ${r.moldId} (${(FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo}, từ ${dkGio(r.taoLuc)})`);
@@ -1014,15 +1011,16 @@ ${dongThem.join('')}
     w.document.open(); w.document.write(html); w.document.close();
 }
 
-// ===================== 11. XUẤT EXCEL =====================
+// ===================== 11. XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-02, xem js/export-chuan.js) =====================
 async function faiXuatExcel() {
     if (typeof XLSX === 'undefined') { alert('Chưa tải được thư viện Excel.'); return; }
     let den = prompt('Xuất phiếu từ ngày (YYYY-MM-DD) đến ngày đang xem.\nNhập ngày bắt đầu:', faiXem.date);
     if (!den) return;
     let tu = den.trim(), toi = faiXem.date;
     if (tu > toi) [tu, toi] = [toi, tu];
-    let rows = [['Ngày', 'Ca', 'Số phiếu', 'Máy', 'Mã khuôn', 'Tên SP', 'Khách hàng', 'Mã đơn', 'Màu', 'Nhựa', 'Lý do', 'SL đưa kiểm', 'Loại',
-        'Ngoại quan', 'Màu sắc', 'Kích thước', 'Lắp ráp', 'Thông số máy', 'Miêu tả lỗi', 'Kết quả', 'QC', 'Giờ kiểm', 'Ghi chú']];
+    let maHangLoc = (prompt('Lọc theo mã hàng / tên SP (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let loLoc = (prompt('Lọc theo mã đơn / lô (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let rows = [];
     let d = new Date(tu + 'T00:00:00'), end = new Date(toi + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {
         let ngay = dkISO(d), ds = {};
@@ -1030,19 +1028,31 @@ async function faiXuatExcel() {
         Object.keys(ds).map(id => Object.assign({ id }, ds[id])).filter(r => r.may)
             .sort((a, b) => a.may - b.may || (a.taoLuc || 0) - (b.taoLuc || 0)).forEach(r => {
                 let sx = r.sx || {}, qc = r.qc || {}, muc = qc.muc || {};
+                if (maHangLoc && !String(sx.tenSP || '').toLowerCase().includes(maHangLoc) && !String(r.moldId || '').toLowerCase().includes(maHangLoc)) return;
+                if (loLoc && !String(sx.donHang || '').toLowerCase().includes(loLoc)) return;
                 let t = v => v === 'DAT' ? 'Đạt' : v === 'KDAT' ? 'Không đạt' : '';
                 let loi = FAI_MUC.filter(m => (muc[m.ma] || {}).loi).map(m => `${m.ten}: ${muc[m.ma].loi}`).join('; ');
-                rows.push([ngay, r.ca, r.soPhieu, `${qcTenMayDu(r.may)}`, r.moldId, sx.tenSP || '', sx.khach || '', sx.donHang || '', sx.mau || '', sx.nhua || '',
-                    (FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo, sx.slKiem || '', sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
-                    t((muc.ngoai || {}).kq), t((muc.mau || {}).kq), t((muc.kt || {}).kq), t((muc.lapRap || {}).kq), t((muc.tsMay || {}).kq), loi,
-                    r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm', qc.nguoiKiem || '', qc.kiemLuc ? dkGio(qc.kiemLuc) : '', qc.ghiChu || '']);
+                rows.push({
+                    Ngay: ngay, Ca: r.ca, SoPhieu: r.soPhieu, May: qcTenMayDu(r.may), MaKhuon: r.moldId, TenSP: sx.tenSP || '', KhachHang: sx.khach || '',
+                    MaDon: sx.donHang || '', Mau: sx.mau || '', Nhua: sx.nhua || '', LyDo: (FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo,
+                    SLDuaKiem: sx.slKiem || '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
+                    NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
+                    MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
+                    QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || ''
+                });
             });
         d.setDate(d.getDate() + 1); dem++;
     }
-    let ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = rows[0].map((h, i) => ({ wch: [5, 18, 19].includes(i) ? 30 : 13 }));
-    rows[0].forEach((h, i) => { let c = ws[XLSX.utils.encode_cell({ r: 0, c: i })]; if (c) c.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0369A1' } }, alignment: { horizontal: 'center', wrapText: true } }; });
-    let wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Hang dau tien');
-    XLSX.writeFile(wb, `Kiem_hang_dau_tien_${tu}_${toi}.xlsx`);
+    await mxDongGoiExcel({
+        maBieu: 'BM-QC-02', sheetName: 'KienDau',
+        columns: [
+            { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'SoPhieu', label: 'Số phiếu', wch: 12 }, { key: 'May', label: 'Máy', wch: 12 },
+            { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 22 }, { key: 'KhachHang', label: 'Khách hàng', wch: 16 }, { key: 'MaDon', label: 'Mã đơn', wch: 14 },
+            { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 },
+            { key: 'Loai', label: 'Loại', wch: 14 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'KichThuoc', label: 'Kích thước', wch: 10 },
+            { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
+            { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+        ],
+        rows, tuNgay: tu, denNgay: toi
+    });
 }

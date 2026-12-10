@@ -105,6 +105,8 @@
             if (isEditMode) {
                 document.body.classList.remove('not-logged-in');
                 if (btn) { btn.className = "btn btn-sm btn-3d-primary px-3"; btn.innerHTML = "🚪 ĐĂNG XUẤT"; }
+                // Tự kiểm tra sao lưu hàng tháng (chỉ chạy nếu đã từng cấp quyền thư mục hồ sơ — xem js/export-chuan.js)
+                if (typeof mxKiemTraSaoLuuTuDong === 'function') setTimeout(() => mxKiemTraSaoLuuTuDong(), 4000);
             } else {
                 document.body.classList.add('not-logged-in');
                 if (btn) { btn.className = "btn btn-sm btn-3d-amber px-3"; btn.innerHTML = "🔑 ĐĂNG NHẬP"; }
@@ -132,5 +134,6 @@
             if (typeof inStop === 'function') inStop();
             if (typeof rvStop === 'function') rvStop();
             if (typeof dkStop === 'function') dkStop(); if (typeof faiStop === 'function') faiStop();
+            if (typeof cplStop === 'function') cplStop();
             isRealtimeBound = false;
         }

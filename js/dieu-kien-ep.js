@@ -27,14 +27,7 @@ let dkKhuonTay = {};
 let dkDungMay = {};
 const DK_HAN_PHUT = 30;          // hạn hoàn thành tính từ đầu ca / lúc đổi khuôn / đầu khung giờ / lúc chụp ảnh lỗi
 const DK_TICK_MS = 120000;       // chu kỳ kiểm tra của bộ nhắc
-const DK_TIN_QUA_HAN_PHUT = 180;
-// 30/11/2026 anh Tưởng: ngày nghỉ (không đi làm) -> không nhắc việc QC. 0 = Chủ nhật (theo NGÀY CA: ca đêm tính theo ngày bắt đầu ca)
-const DK_NGAY_NGHI = [0];
-function dkNgayNghi(dateISO) { return DK_NGAY_NGHI.includes(new Date(dateISO + 'T00:00:00').getDay()); }
-// 30/11/2026 anh Tưởng: Xưởng 1 chạy đủ ca ngày + đêm; Xưởng 2 KHÔNG có ca đêm -> không nhắc X2 trong ca đêm
-const DK_KHONG_CA_DEM = ['X2'];
-function dkCoCa(maNhom, ca) { return !(ca === 'Ca Đêm' && DK_KHONG_CA_DEM.includes(maNhom)); }
-const DK_HAN_2H_PHUT = 15;        // kiểm SP 2h: QC làm lúc nào trong khung cũng được -> chỉ nhắc khi HẾT khung + 15 phút vẫn chưa có kết quả (19/11 anh Tưởng)
+const DK_TIN_QUA_HAN_PHUT = 180;  // tin chờ quá lâu (máy gửi Zalo tắt) thì bỏ, không gửi muộn
 const DK_CAU_NOI_TRE_PHUT = 10;   // quá số phút này không thấy máy gửi Zalo -> cảnh báo trên Tab 6
 
 // Nhóm Zalo theo xưởng (tên xưởng theo cách gọi tại xưởng: Xưởng 1 = M11-M21, Xưởng 2 = M1-M10)
@@ -410,6 +403,7 @@ function dkDungKhung() {
                     onchange="dkXem.date=this.value||dkCaHienTai().date; dkNgheCheck(); dkRender()">
                 <button class="btn btn-sm btn-3d-primary px-3" onclick="dkMoThuVien()">📚 Bản điều kiện chuẩn</button>
                 <button class="btn btn-sm px-3" id="dkBtnNhac" onclick="dkDoiNhac()"></button>
+                <button class="btn btn-sm btn-outline-light px-3" onclick="exportDieuKienEpExcel()" title="Xuất hồ sơ HT-Z-QR-08 (hỏi khoảng ngày + lọc mã khuôn)">📑 Xuất Excel</button>
             </div>
         </div>
         <div id="dkCanhBao"></div>
@@ -991,53 +985,13 @@ function dkApDungVit() {
 
 // ===================== 7. BỘ NHẮC VIỆC ZALO =====================
 // Xếp 1 tin vào hộp chờ gửi Zalo (máy Hải Tân AI Control sẽ lấy và gửi vào nhóm)
-function dk2hDaKiem(rec) { return !!(rec && (parseInt(rec.totalCheck) || 0) > 0); }
-
-function dkSoanTinNhac(p) {
-    let msg = p.dau;
-    if (p.dk && p.dk.length) msg += `\n🔧 Chưa xác nhận ĐIỀU KIỆN ÉP (quá ${DK_HAN_PHUT} phút):\n` + p.dk.join('\n');
-    if (p.h2 && p.h2.length) msg += `\n📋 Chưa kiểm SP định kỳ 2 giờ/lần (đã hết khung giờ):\n` + p.h2.join('\n');
-    if (p.m4 && p.m4.length) msg += `\n🚨 Có ảnh lỗi nhưng chưa có đối sách 4M:\n` + p.m4.join('\n');
-    return msg + `\n👉 QC vui lòng cập nhật ngay trên phần mềm QC.`;
-}
-
-// Ngay trước khi gửi (tin có thể nằm chờ lâu khi máy gửi Zalo tắt): bỏ các máy QC đã nhập kết quả kiểm 2h.
-// Trả về text mới, hoặc '' nếu không còn việc gì để nhắc.
-async function dkLamMoiTinNhac(t) {
-    let p = t && t.phan;
-    if (!p) {
-        // Tin do máy chưa cập nhật bản mới xếp (luật cũ: nhắc 2h ngay sau 30 phút đầu khung) -> bỏ phần 2h đó
-        let text = String((t && t.text) || '');
-        if (!text.includes('2 giờ/lần (quá')) return text;
-        let ra = [], bo = false;
-        for (let d of text.split('\n')) {
-            if (d.includes('2 giờ/lần (quá')) { bo = true; continue; }
-            if (bo && /^\s+•/.test(d)) continue;
-            bo = false; ra.push(d);
-        }
-        return /🔧|🚨/.test(ra.join('\n')) ? ra.join('\n') : '';
-    }
-    if (!Array.isArray(p.kiem2h) || !p.kiem2h.length) return t.text;
-    let cache = {}, h2 = [];
-    for (let g of p.kiem2h) {
-        if (!cache[g.date]) cache[g.date] = (await db.ref(`qc_tab2_store_v1/${g.date}`).once('value')).val() || {};
-        let con = (g.may || []).filter(x => !dk2hDaKiem(cache[g.date][x.k]));
-        if (con.length) h2.push(`  • ${g.nhan}: ${con.map(x => x.ten).join(', ')}`);
-    }
-    let q = Object.assign({}, p, { h2 });
-    if (!(q.dk || []).length && !h2.length && !(q.m4 || []).length) return '';
-    return dkSoanTinNhac(q).substring(0, 2500);
-}
-
-function dkXepTinZalo(maNhom, text, phan) {
+function dkXepTinZalo(maNhom, text) {
     let nhom = DK_NHOM_ZALO[maNhom];
     if (!nhom || !db) return Promise.reject(new Error('Thiếu nhóm Zalo'));
-    let tin = {
+    return db.ref(`${DK_PATH_NHAC}/${dkCaHienTai().date}/gui`).push({
         nhom: nhom.ma, tenNhom: nhom.nhom, text: String(text).substring(0, 2500), at: Date.now(),
         by: (currentUser && currentUser.email) || '', tt: 'cho', lan: 0
-    };
-    if (phan) tin.phan = JSON.parse(JSON.stringify(phan));
-    return db.ref(`${DK_PATH_NHAC}/${dkCaHienTai().date}/gui`).push(tin);
+    });
 }
 
 async function dkNhacGiuCho(date, id, now) {
@@ -1052,7 +1006,6 @@ async function dkNhacTick() {
     dkNhacBusy = true;
     try {
         let now = Date.now(), ht = dkCaHienTai(new Date(now)), date = ht.date, ca = ht.ca;
-        if (dkNgayNghi(date)) return;                                // ngày nghỉ: không nhắc
         let doc = p => db.ref(p).once('value').then(s => s.val() || {});
         let [nhac, checks, t1, t2, act, dungMay] = await Promise.all([
             doc(`${DK_PATH_NHAC}/${date}`), doc(`${DK_PATH_CHECK}/${date}`),
@@ -1065,19 +1018,10 @@ async function dkNhacTick() {
         let ungVien = [];   // { id, nhom, loai, dong }
 
         if (typeof mesSyncActive !== 'undefined' && mesSyncActive) {
-            // Khung kiểm 2h VỪA KẾT THÚC (khung đang chạy chưa tính: QC kiểm lúc nào trong khung cũng là đúng giờ).
-            // Khung đầu ca -> xét khung cuối của ca trước (vd 7h30-9h30 ca ngày -> xét 5h30-7h30 ca đêm hôm trước).
+            // Khung giờ kiểm 2h hiện tại
             let slots = ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
             let idx = Math.min(slots.length - 1, Math.max(0, Math.floor((now - ht.batDau) / 7200000)));
-            let k2 = { date, ca, t2, dungMay };
-            if (idx >= 1) { k2.slot = slots[idx - 1]; k2.batDau = ht.batDau + (idx - 1) * 7200000; }
-            else {
-                let tr = dkCaHienTai(new Date(ht.batDau - 60000)), sl = tr.ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
-                k2 = { date: tr.date, ca: tr.ca, slot: sl[sl.length - 1], batDau: tr.batDau + (sl.length - 1) * 7200000,
-                       t2: tr.date === date ? t2 : await doc(`qc_tab2_store_v1/${tr.date}`),
-                       dungMay: tr.date === date ? dungMay : await doc(`${DK_PATH_DUNG_MAY}/${tr.date}`) };
-            }
-            let xet2h = now > k2.batDau + 7200000 + DK_HAN_2H_PHUT * 60000 && !dkNgayNghi(k2.date);
+            let slot = slots[idx], slotBatDau = ht.batDau + idx * 7200000;
             let thieu2h = { X1: [], X2: [] };
 
             for (let m = 1; m <= TOTAL_MACHINES; m++) {
@@ -1087,10 +1031,8 @@ async function dkNhacTick() {
                 // chạy thật, không có gì để kiểm điều kiện ép / kiểm 2h -> bỏ qua, không nhắc Zalo.
                 if (dkDonHangXongHoacDung(mold, m)) continue;
                 let key = `M${m}_${ca}`, nhom = dkNhomTheoMay(m).ma;
-                if (!dkCoCa(nhom, ca)) continue;                                                  // X2 không có ca đêm
-                if (typeof faiDangChoChay === 'function' && faiDangChoChay(date, m, ca, mold)) continue;   // máy chưa chạy / tạm dừng (Tab 7, PM ép nhựa)
                 // QC đã tự báo máy dừng (PM ép nhựa chưa kịp cập nhật trạng thái) cho đúng khuôn này -> bỏ qua.
-                let baoDung = dungMay[dkKhoaCaTay(m, ca)];
+                let baoDung = dungMay[key];
                 if (baoDung && baoDung.mold === mold) continue;
                 let cur = nhac.cur[key];
                 if (!cur || cur.mold !== mold) {
@@ -1111,25 +1053,14 @@ async function dkNhacTick() {
                     if (!daNhac(id)) ungVien.push({ id, nhom, loai: 'dk',
                         dong: `  • ${dkTenMay(m)} – khuôn ${mold}` + (cur.prev ? ` (đổi khuôn lúc ${dkGio(cur.since)})` : '') + (dkLayChuan(mold, m) ? '' : (dkLayChuanGoc(mold, m) ? ` – 📋 chưa có bản riêng, kiểm theo bản gốc ${dkTenMay(dkLayChuanGoc(mold, m).m)} (kỹ thuật cần lập bản cho ${dkTenMay(m)})` : ' – ⚠️ chưa có bản điều kiện chuẩn')) });
                 }
-            }
-            // (b) Kiểm SP định kỳ 2 giờ/lần – khung vừa hết (cùng các điều kiện bỏ qua như trên, theo ngày/ca của khung đó)
-            if (xet2h) for (let m = 1; m <= TOTAL_MACHINES; m++) {
-                let nhom = dkNhomTheoMay(m).ma;
-                if (!dkCoCa(nhom, k2.ca)) continue;
-                let mold2 = dkKhuonDangChay(k2.date, m, k2.ca);
-                if (!mold2 || dkDonHangXongHoacDung(mold2, m)) continue;
-                if (typeof faiNghe === 'function' && k2.date !== date) faiNghe(k2.date);
-                if (typeof faiDangChoChay === 'function' && faiDangChoChay(k2.date, m, k2.ca, mold2)) continue;
-                let k = `M${m}_${k2.ca}`, bd = k2.dungMay[dkKhoaCaTay(m, k2.ca)];
-                if (bd && bd.mold === mold2) continue;
-                if (!dk2hDaKiem(k2.t2[`${k}_${k2.slot}`])) thieu2h[nhom].push({ ten: dkTenMay(m), k: `${k}_${k2.slot}` });
+                // (b) Kiểm SP định kỳ 2 giờ/lần
+                let rec2 = t2[`${key}_${slot}`];
+                if (!(rec2 && (parseInt(rec2.totalCheck) || 0) > 0) && now > slotBatDau + DK_HAN_PHUT * 60000) thieu2h[nhom].push(`${dkTenMay(m)}`);
             }
             ['X1', 'X2'].forEach(nhom => {
                 if (!thieu2h[nhom].length) return;
-                let id = `2H_${k2.date}_${k2.ca}_${k2.slot}_${nhom}`;
-                let nhan = `Khung ${getSlotRangeText(k2.slot)}` + (k2.date !== date || k2.ca !== ca ? ` (${k2.ca} ${dkNgayNgan(k2.date)})` : '');
-                if (!daNhac(id)) ungVien.push({ id, nhom, loai: 'h2', dong: `  • ${nhan}: ${thieu2h[nhom].map(x => x.ten).join(', ')}`,
-                    kiem: { date: k2.date, nhan, may: thieu2h[nhom] } });
+                let id = `2H_${ca}_${slot}_${nhom}`;
+                if (!daNhac(id)) ungVien.push({ id, nhom, loai: 'h2', dong: `  • Khung ${getSlotRangeText(slot)}: ${thieu2h[nhom].join(', ')}` });
             });
             dkNhacNgay = nhac;
         }
@@ -1156,13 +1087,17 @@ async function dkNhacTick() {
         });
 
         for (let u of ungVien) {
-            if (await dkNhacGiuCho(date, u.id, now)) { viec[u.nhom][u.loai].push(u.dong); if (u.kiem) (viec[u.nhom].kiem2h = viec[u.nhom].kiem2h || []).push(u.kiem); }
+            if (await dkNhacGiuCho(date, u.id, now)) viec[u.nhom][u.loai].push(u.dong);
         }
         for (let ma of ['X1', 'X2']) {
             let v = viec[ma], nhom = DK_NHOM_ZALO[ma];
             if (!v.dk.length && !v.h2.length && !v.m4.length) continue;
-            let phan = { dau: `⏰ [NHẮC VIỆC QC – ${nhom.xuong}]\n📅 ${dkNgayNgan(date)} · ${ca} · ${dkGio(now)}`, dk: v.dk, h2: v.h2, m4: v.m4, kiem2h: v.kiem2h || [] };
-            await dkXepTinZalo(ma, dkSoanTinNhac(phan), phan);
+            let msg = `⏰ [NHẮC VIỆC QC – ${nhom.xuong}]\n📅 ${dkNgayNgan(date)} · ${ca} · ${dkGio(now)}`;
+            if (v.dk.length) msg += `\n🔧 Chưa xác nhận ĐIỀU KIỆN ÉP (quá ${DK_HAN_PHUT} phút):\n` + v.dk.join('\n');
+            if (v.h2.length) msg += `\n📋 Chưa kiểm SP định kỳ 2 giờ/lần (quá ${DK_HAN_PHUT} phút):\n` + v.h2.join('\n');
+            if (v.m4.length) msg += `\n🚨 Có ảnh lỗi nhưng chưa có đối sách 4M:\n` + v.m4.join('\n');
+            msg += `\n👉 QC vui lòng cập nhật ngay trên phần mềm QC.`;
+            await dkXepTinZalo(ma, msg);
         }
         let cn = await doc(`${DK_PATH_NHAC}/cau_noi`);
         dkCauNoiLuc = cn.at || 0;
@@ -1207,7 +1142,6 @@ async function qcCauNoiChay(tenMay) {
             if (t.tt !== 'cho' && !ket) continue;
             let ref = db.ref(`${DK_PATH_NHAC}/${date}/gui/${id}`);
             if (now - (t.at || 0) > DK_TIN_QUA_HAN_PHUT * 60000) { await ref.update({ tt: 'qua_han' }); continue; }
-            if (dkNgayNghi(date)) { await ref.update({ tt: 'ngay_nghi' }); continue; }     // tin do máy bản cũ xếp vào ngày nghỉ
             // LƯU Ý Firebase: lần gọi đầu tiên của transaction thường nhận null (dữ liệu chưa có trong bộ nhớ đệm).
             // Phải trả về null (không phải undefined) để Firebase đọc giá trị thật từ máy chủ rồi gọi lại –
             // trả undefined sẽ HỦY transaction, khiến tin nằm mãi ở trạng thái "cho".
@@ -1216,11 +1150,7 @@ async function qcCauNoiChay(tenMay) {
                 if (!(c.tt === 'cho' || (c.tt === 'dang_gui' && now - (c.lay || 0) > 15 * 60000))) return undefined;
                 c.tt = 'dang_gui'; c.lay = now; return c;
             });
-            if (!r.committed) continue;
-            let text = t.text;
-            try { text = await dkLamMoiTinNhac(r.snapshot.val() || t); } catch (e) { text = t.text; }
-            if (!text) { await ref.update({ tt: 'het_viec', xongLuc: now }); continue; }   // QC đã làm xong trước khi gửi -> không gửi
-            tin.push({ date, id, nhom: t.nhom, tenNhom: t.tenNhom, text });
+            if (r.committed) tin.push({ date, id, nhom: t.nhom, tenNhom: t.tenNhom, text: t.text });
         }
     }
     await db.ref(`${DK_PATH_NHAC}/cau_noi`).set({ at: now, may: String(tenMay || 'AI Control').substring(0, 60) });
@@ -1237,4 +1167,64 @@ async function qcCauNoiXong(date, id, ok, loi) {
         return c;
     });
     return true;
+}
+
+// ===================== 12. XUẤT EXCEL (hồ sơ chuẩn Mattel — HT-Z-QR-08, xem js/export-chuan.js) =====================
+// Trước đây Tab 6 chưa có hàm xuất nào — xây mới, liệt kê đủ toàn bộ thông số như biểu giấy.
+function dkDanhSachThongSo() {
+    let out = [];
+    DK_NHOM.forEach(g => g.ds.forEach(p => out.push({ id: p.id, nhom: g.ma, ten: p.ten, dv: p.dv })));
+    return out;
+}
+
+async function exportDieuKienEpExcel() {
+    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
+    let tuNgay = prompt('Xuất HT-Z-QR-08 (Điều kiện ép) từ ngày (YYYY-MM-DD):', dkXem.date || dkCaHienTai().date);
+    if (!tuNgay) return;
+    let denNgay = prompt('...đến ngày (YYYY-MM-DD):', tuNgay) || tuNgay;
+    if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
+    let locNhap = (prompt('Lọc theo mã khuôn / mã SP (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+
+    let thongSo = dkDanhSachThongSo();
+    let rows = [];
+    let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
+    while (d <= end && dem < 93) {
+        let ngay = dkISO(d), dayCheck = {};
+        try { let snap = await db.ref(`${DK_PATH_CHECK}/${ngay}`).once('value'); dayCheck = snap.val() || {}; } catch (e) { console.warn('Lỗi đọc Tab 6 ngày', ngay, e); }
+        Object.keys(dayCheck).forEach(mcaKey => {
+            let molds = dayCheck[mcaKey] || {};
+            Object.keys(molds).forEach(moldKey => {
+                let r = molds[moldKey];
+                if (!r || !r.moldId) return;
+                let std = (dkChuan[moldKey] && dkChuan[moldKey][`M${r.may}`]) || {};
+                let info = std.info || {};
+                if (locNhap) {
+                    let hay = `${r.moldId || ''} ${info.maSP || ''} ${info.tenSP || ''}`.toLowerCase();
+                    if (!hay.includes(locNhap)) return;
+                }
+                let row = {
+                    Ngay: ngay, May: qcTenMayDu(r.may), Ca: r.ca || '', MaKhuon: r.moldId || '',
+                    MaSP: info.maSP || '', TenSP: info.tenSP || '', Nhua: info.nhua || '', Mau: info.mau || '', Cavity: info.cavity || '',
+                    Loai: r.loai || '', KetQua: r.kq || '', NguoiKiem: r.by || '', Email: r.email || '',
+                    ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || ''
+                };
+                thongSo.forEach(p => { row[`TS_${p.id}`] = (r.vals && r.vals[p.id] !== undefined) ? r.vals[p.id] : ''; });
+                rows.push(row);
+            });
+        });
+        d.setDate(d.getDate() + 1); dem++;
+    }
+    let baseCols = [
+        { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'May', label: 'Máy', wch: 12 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+        { key: 'MaSP', label: 'Mã sản phẩm', wch: 14 }, { key: 'TenSP', label: 'Tên sản phẩm', wch: 20 }, { key: 'Nhua', label: 'Loại nhựa', wch: 12 }, { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Cavity', label: 'Số cavity', wch: 9 },
+        { key: 'Loai', label: 'Loại kiểm', wch: 16 }, { key: 'KetQua', label: 'Kết quả', wch: 9 }, { key: 'NguoiKiem', label: 'Người kiểm', wch: 14 }, { key: 'Email', label: 'Tài khoản', wch: 20 },
+        { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+    ];
+    let tsCols = thongSo.map(p => ({ key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten}${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 11 }));
+    await mxDongGoiExcel({
+        maBieu: 'HT-Z-QR-08', sheetName: 'DieuKienEp',
+        columns: baseCols.concat(tsCols),
+        rows, tuNgay, denNgay,
+        ghiChuThem: 'Các cột từ "NH:" trở đi là chi tiết thông số máy ép theo từng nhóm (xem nhãn cột để biết nhóm + đơn vị).'
+    });
 }

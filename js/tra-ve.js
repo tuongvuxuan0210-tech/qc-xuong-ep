@@ -573,34 +573,57 @@ async function rvXoa(idx) {
     } catch (err) { alert('⚠️ Lỗi xóa: ' + err.message); }
 }
 
-// ===================== XUẤT EXCEL =====================
-function rvXuatExcel() {
+// ===================== XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-05, xem js/export-chuan.js) =====================
+async function rvXuatExcel() {
     if (!rvLastList.length) { alert('Không có dữ liệu lỗi trả về để xuất!'); return; }
     let { from, to } = rvRange();
+    let maHangLoc = (prompt('Lọc theo mã hàng (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let loLoc = (prompt('Lọc theo Order / Lot (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let danhSach = rvLastList.filter(it => {
+        let r = it.rec;
+        if (maHangLoc && !String(r.maHang || '').toLowerCase().includes(maHangLoc)) return false;
+        if (loLoc && !String(r.order || '').toLowerCase().includes(loLoc)) return false;
+        return true;
+    });
+    if (!danhSach.length) { alert('Không có dòng nào khớp bộ lọc mã hàng / lô!'); return; }
     let pool = qcPoolHienTai();
     rvLastList.forEach(it => { pool[qcMemoryId(it.date, it.key)] = qcTaoBanGhiBoNho(it); });
-    let rows = rvLastList.map((it, i) => {
+    let rows = danhSach.map((it, i) => {
         let r = it.rec, ds = it.doiSach || {}, pt = qcPhanTichLapLai(it, pool);
         return {
-            'STT': i + 1, 'Ngày Nhận': it.date, 'Nguồn': rvNguonInfo(it.nguon).ten, 'Bên Trả / Khách Hàng': r.benTra || '', 'Người Báo': r.nguoiBao || '',
-            'Mã Hàng': r.maHang || '', 'Tên SP': r.tenSP || '', 'Order / Lot': r.order || '', 'Mã Khuôn': r.moldId || '',
-            'Máy': qcTenMay(r.may), 'Xưởng': rvWsLabel(r.may), 'Ca SX': r.ca || '', 'Ngày SX': r.ngaySX || '',
-            'SL Lô': r.slLo || '', 'SL Trả Về': r.slTra || 0, 'Tỷ Lệ %': rvNum(r.slLo) > 0 ? +(rvNum(r.slTra) / rvNum(r.slLo) * 100).toFixed(1) : '',
-            'Loại Lỗi': qcTenLoaiLoi(it.loaiLoi), 'Mô Tả': r.moTa || '',
-            'Xử Lý Hàng': r.xuLy || '', 'SL Đạt Sau XL': r.slDat || '', 'SL Hủy': r.slHuy || '', 'Trạng Thái Hàng': r.ttHang || '', 'Ghi Chú XL': r.xuLyNote || '',
-            'Người Kiểm Tra Lại': r.nguoiKiemLai || '', 'Ngày Kiểm Tra Lại': r.ngayKiemLai || '', 'SL Kiểm Tra Lại': r.slKiemLai || '', 'Kết Quả Kiểm Tra Lại': r.ketQuaKiemLai || 'Chưa kiểm tra lại', 'Ghi Chú Kiểm Tra Lại': r.ghiChuKiemLai || '',
-            'Lần Đầu / Lặp Lại': pt.lapLai ? `Lặp lại – lần ${pt.lanThu}` : 'Lần đầu',
-            'Nguyên Nhân Gốc': ds.nguyenNhan || '',
-            '4M - Con Người': ds.man || '', '4M - Thiết Bị': ds.machine || '', '4M - Vật Tư': ds.material || '', '4M - Thao Tác': ds.method || '',
-            'Đánh Giá Lặp Lại': ds.danhGiaLapLai || '', 'Người Phụ Trách': ds.phuTrach || '', 'Hạn': ds.hanXuLy || '',
-            'Trạng Thái Đối Sách': it.doiSach ? (ds.trangThai || '') : 'Chưa lập đối sách',
-            'Link Ảnh': rvDsAnh(r).map(([, a]) => a.url).filter(Boolean).join(' \n')
+            STT: i + 1, NgayNhan: it.date, Nguon: rvNguonInfo(it.nguon).ten, BenTra: r.benTra || '', NguoiBao: r.nguoiBao || '',
+            MaHang: r.maHang || '', TenSP: r.tenSP || '', Order: r.order || '', MaKhuon: r.moldId || '',
+            May: qcTenMay(r.may), Xuong: rvWsLabel(r.may), CaSX: r.ca || '', NgaySX: r.ngaySX || '',
+            SLLo: r.slLo || '', SLTra: r.slTra || 0, TyLe: rvNum(r.slLo) > 0 ? +(rvNum(r.slTra) / rvNum(r.slLo) * 100).toFixed(1) : '',
+            LoaiLoi: qcTenLoaiLoi(it.loaiLoi), MoTa: r.moTa || '',
+            XuLy: r.xuLy || '', SLDatSauXL: r.slDat || '', SLHuy: r.slHuy || '', TTHang: r.ttHang || '', GhiChuXL: r.xuLyNote || '',
+            NguoiKiemLai: r.nguoiKiemLai || '', NgayKiemLai: r.ngayKiemLai || '', SLKiemLai: r.slKiemLai || '', KetQuaKiemLai: r.ketQuaKiemLai || 'Chưa kiểm tra lại', GhiChuKiemLai: r.ghiChuKiemLai || '',
+            LanDau: pt.lapLai ? `Lặp lại – lần ${pt.lanThu}` : 'Lần đầu',
+            NguyenNhanGoc: ds.nguyenNhan || '',
+            M_ConNguoi: ds.man || '', M_ThietBi: ds.machine || '', M_VatTu: ds.material || '', M_ThaoTac: ds.method || '',
+            DanhGiaLapLai: ds.danhGiaLapLai || '', PhuTrach: ds.phuTrach || '', Han: ds.hanXuLy || '',
+            TrangThaiDoiSach: it.doiSach ? (ds.trangThai || '') : 'Chưa lập đối sách',
+            LinkAnh: rvDsAnh(r).map(([, a]) => a.url).filter(Boolean).join(' \n')
         };
     });
-    let ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
-    ws['!cols'] = Object.keys(rows[0]).map(k => ({ wch: /4M|Nguyên Nhân|Mô Tả|Đánh Giá|Ghi Chú/.test(k) ? 36 : 14 }));
-    XLSX.utils.book_append_sheet(wb, ws, 'LoiTraVe');
-    XLSX.writeFile(wb, `QC_LoiTraVe_${from}_den_${to}.xlsx`);
+    await mxDongGoiExcel({
+        maBieu: 'BM-QC-05', sheetName: 'LoiTraVe',
+        columns: [
+            { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayNhan', label: 'Ngày nhận', wch: 11 }, { key: 'Nguon', label: 'Nguồn', wch: 14 },
+            { key: 'BenTra', label: 'Bên trả / Khách hàng', wch: 20 }, { key: 'NguoiBao', label: 'Người báo', wch: 14 },
+            { key: 'MaHang', label: 'Mã hàng', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 20 }, { key: 'Order', label: 'Order / Lot', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+            { key: 'May', label: 'Máy', wch: 10 }, { key: 'Xuong', label: 'Xưởng', wch: 10 }, { key: 'CaSX', label: 'Ca SX', wch: 9 }, { key: 'NgaySX', label: 'Ngày SX', wch: 11 },
+            { key: 'SLLo', label: 'SL lô', wch: 9 }, { key: 'SLTra', label: 'SL trả về', wch: 9 }, { key: 'TyLe', label: 'Tỷ lệ %', wch: 9 },
+            { key: 'LoaiLoi', label: 'Loại lỗi', wch: 16 }, { key: 'MoTa', label: 'Mô tả', wch: 34 },
+            { key: 'XuLy', label: 'Xử lý hàng', wch: 20 }, { key: 'SLDatSauXL', label: 'SL đạt sau XL', wch: 12 }, { key: 'SLHuy', label: 'SL hủy', wch: 9 }, { key: 'TTHang', label: 'Trạng thái hàng', wch: 16 }, { key: 'GhiChuXL', label: 'Ghi chú XL', wch: 26 },
+            { key: 'NguoiKiemLai', label: 'Người kiểm tra lại', wch: 16 }, { key: 'NgayKiemLai', label: 'Ngày kiểm tra lại', wch: 14 }, { key: 'SLKiemLai', label: 'SL kiểm tra lại', wch: 12 }, { key: 'KetQuaKiemLai', label: 'Kết quả kiểm tra lại', wch: 18 }, { key: 'GhiChuKiemLai', label: 'Ghi chú kiểm tra lại', wch: 26 },
+            { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 28 },
+            { key: 'M_ConNguoi', label: '4M - Con người', wch: 24 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 24 }, { key: 'M_VatTu', label: '4M - Vật tư', wch: 24 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 24 },
+            { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 18 }, { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 11 },
+            { key: 'TrangThaiDoiSach', label: 'Trạng thái đối sách', wch: 20 }, { key: 'LinkAnh', label: 'Link ảnh', wch: 30 }
+        ],
+        rows, tuNgay: from, denNgay: to
+    });
 }
 
 function rvToast(msg, bad) {

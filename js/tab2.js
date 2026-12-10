@@ -163,7 +163,7 @@
                 QC_SLOTS_DAY.forEach(slot => {
                     let range = getSlotRangeText(slot);
                     let isSel = (tab2SlotFilter === slot) ? 'selected' : '';
-                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>Khung ${range}</option>`;
+                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>${slot} (${range})</option>`;
                 });
                 html += `</optgroup>`;
             }
@@ -173,7 +173,7 @@
                 QC_SLOTS_NIGHT.forEach(slot => {
                     let range = getSlotRangeText(slot);
                     let isSel = (tab2SlotFilter === slot) ? 'selected' : '';
-                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>Khung ${range}</option>`;
+                    html += `<option value="${slot}" class="bg-dark text-white" ${isSel}>${slot} (${range})</option>`;
                 });
                 html += `</optgroup>`;
             }
@@ -358,7 +358,7 @@
                         <td><input type="number" min="0" class="form-control form-control-sm text-center fw-bold border-danger text-danger qc-num-compact t2-defect" value="${defect}" oninput="recalcTab2Overall(this)"></td>
                         <td><input type="number" class="form-control form-control-sm text-center fw-bold bg-dark text-success border-success qc-num-compact t2-good" value="${good}" readonly></td>
                         <td class="t2-overall-cell">
-                            ${(!isNG && !(parseInt(total) > 0)) ? `<span class="badge bg-secondary p-1 rounded-pill" style="min-width:36px;" title="Chưa nhập số lượng kiểm">–</span>` : `<span class="badge ${overallVal === 'NG' ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${overallVal}</span>`}
+                            <span class="badge ${overallVal === 'NG' ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${overallVal}</span>
                         </td>
                         <td>${imgHtml}</td>
                         <td><input type="text" class="form-control form-control-sm t2-note" value="${escapeHtml(rec.note || '')}" placeholder="Mô tả lý do lỗi..."></td>
@@ -410,39 +410,38 @@
 
             let overallCell = tr.querySelector('.t2-overall-cell');
             if (overallCell) {
-                overallCell.innerHTML = (!isNG && !(total > 0))   // 03/12: chưa nhập SL kiểm thì chưa đánh giá, không hiện "OK"
-                    ? `<span class="badge bg-secondary p-1 rounded-pill" style="min-width:36px;" title="Chưa nhập số lượng kiểm">–</span>`
-                    : `<span class="badge ${isNG ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${isNG ? 'NG' : 'OK'}</span>`;
+                overallCell.innerHTML = `<span class="badge ${isNG ? 'bg-danger fs-6 shadow' : 'bg-success shadow'} p-1 rounded-pill" style="min-width:36px;">${isNG ? 'NG' : 'OK'}</span>`;
             }
         }
 
+
+        // Yêu cầu nhập tên người sửa + lý do khi phát hiện sửa dữ liệu ĐÃ TỪNG LƯU trên Tab 2 (BM-QC-03);
+        // ghi vào qc_nhatky_suadoi_v1 phục vụ đánh giá Mattel (HT-Z-QP-15 mục 6). Trả về false = hủy lưu.
+        async function tab2XinLyDoSuaNeuCan(danhSachThayDoi, date) {
+            if (!danhSachThayDoi.length) return true;
+            let tenMacDinh = localStorage.getItem('qc_ten_nguoi_sua') || '';
+            let ten = prompt(`⚠️ Phát hiện ${danhSachThayDoi.length} ô dữ liệu ĐÃ LƯU TRƯỚC ĐÓ bị thay đổi (BM-QC-03).\nTheo quy định ghi nhật ký sửa, vui lòng nhập TÊN người sửa:`, tenMacDinh);
+            if (!ten || !ten.trim()) { alert('❌ Chưa lưu: phải nhập tên người sửa (bắt buộc khi sửa dữ liệu đã lưu).'); return false; }
+            let lyDo = prompt('Vui lòng nhập LÝ DO sửa (bắt buộc):', '');
+            if (!lyDo || !lyDo.trim()) { alert('❌ Chưa lưu: phải nhập lý do sửa (bắt buộc khi sửa dữ liệu đã lưu).'); return false; }
+            localStorage.setItem('qc_ten_nguoi_sua', ten.trim());
+            let thoiGian = new Date().toISOString();
+            try {
+                await Promise.all(danhSachThayDoi.map(d => db.ref(`qc_nhatky_suadoi_v1/${date}`).push({
+                    bieu: 'BM-QC-03', khoa: d.key, truong: d.truong, giaTriCu: d.cu, giaTriMoi: d.moi,
+                    nguoiSua: ten.trim(), email: (currentUser && currentUser.email) || '', lyDo: lyDo.trim(), thoiGian
+                })));
+            } catch (e) {
+                alert('⚠️ LỖI khi ghi nhật ký sửa: ' + e.message + '\n(Chưa lưu dữ liệu — vui lòng thử lại.)');
+                return false;
+            }
+            return true;
+        }
 
         async function saveTab2Data() {
             if (!checkAuthOrAlert()) return;
             let date = document.getElementById('tab2Date').value;
             if (!date) return;
-
-            // 03/12/2026: chặn nhập kết quả vào KHUNG GIỜ CHƯA BẮT ĐẦU (vd 13:20 nhập vào dòng "13:30 (13h30-15h30)").
-            // Kết quả kiểm trong khung 11h30-13h30 phải nhập ở dòng 11:30, nếu không hệ thống coi khung 11h30 là chưa kiểm và nhắc Zalo.
-            {
-                let now = Date.now(), sai = [];
-                document.querySelectorAll('#tab2Tbody tr').forEach(tr => {
-                    if (tr.dataset.dirty !== '1') return;
-                    let key = (tr.querySelector('.t2-mold') || {}).getAttribute ? tr.querySelector('.t2-mold').getAttribute('data-key') : '';
-                    let p = String(key || '').split('_'), slot = p[p.length - 1];
-                    if (!/^\d{2}:\d{2}$/.test(slot)) return;
-                    let [h, mi] = slot.split(':').map(Number);
-                    let bd = new Date(date + 'T00:00:00'); bd.setHours(h, mi, 0, 0);
-                    if (QC_SLOTS_NIGHT.includes(slot) && h < 12) bd.setDate(bd.getDate() + 1);   // khung sau nửa đêm của ca đêm
-                    if (bd.getTime() > now) sai.push(`${p[0]} – khung ${getSlotRangeText(slot)}`);
-                });
-                if (sai.length) {
-                    alert('⛔ CHƯA LƯU: đang nhập vào khung giờ CHƯA BẮT ĐẦU:\n' + [...new Set(sai)].join('\n')
-                        + '\n\nMỗi dòng là khung 2 giờ tính từ giờ ghi ở đầu dòng (vd "11:30" = 11h30-13h30).'
-                        + '\nKết quả kiểm lúc này phải nhập vào dòng của khung ĐANG DIỄN RA.');
-                    return;
-                }
-            }
 
             // 0. Chốt ngay các ô vừa nhập vào bộ nhớ TRƯỚC khi chờ tải cloud, để nếu bảng
             //    bị vẽ lại trong lúc chờ (dữ liệu realtime / PM ép nhựa cập nhật) thì không mất số đã nhập.
@@ -491,6 +490,8 @@
             });
 
             // 3. Quét các dòng đang hiển thị trên giao diện và ghi đè những ô người dùng vừa chỉnh sửa
+            let danhSachThayDoiT2 = []; // thu thập các ô ĐÃ TỪNG LƯU TRÊN CLOUD bị sửa, để ghi nhật ký sửa
+            const T2_NHAN_TRUONG = { moldId: 'Mã khuôn', colorCheck: 'Màu sắc', visual: 'Ngoại quan', dimension: 'Kích thước', mechanical: 'Lắp ráp', totalCheck: 'SL Kiểm', defectCheck: 'SL Lỗi', note: 'Ghi chú' };
             let rows = document.querySelectorAll('#tab2Tbody tr');
             rows.forEach(tr => {
                 if (tr.dataset.dirty !== '1') return; // chỉ dòng người dùng trên máy này vừa nhập
@@ -499,6 +500,7 @@
                     let key = moldEl.getAttribute('data-key');
                     if (!key) return;
                     let existingRowData = dayData[key] || {};
+                    let truocDoCloud = cloudData[key] || {}; // trạng thái ĐÃ TỪNG LƯU TRÊN CLOUD (trước khi merge draft), dùng để phát hiện sửa dữ liệu cũ
                     let moldVal = moldEl.value.trim();
                     let colChk = tr.querySelector('.t2-color-chk') ? tr.querySelector('.t2-color-chk').value : (existingRowData.colorCheck || 'OK');
                     let vis = tr.querySelector('.t2-visual') ? tr.querySelector('.t2-visual').value : (existingRowData.visual || 'OK');
@@ -513,21 +515,35 @@
                     let isNGByRatio = defectRatio > 0.20;
                     let isNG = (colChk === 'NG' || vis === 'NG' || dim === 'NG' || mech === 'NG' || isNGByRatio || defect > 0);
 
-                    dayData[key] = { 
+                    // Phát hiện sửa dữ liệu đã từng lưu (bỏ qua lần nhập đầu tiên cho dòng còn trống)
+                    if (truocDoCloud.moldId) {
+                        let moi = { moldId: moldVal, colorCheck: colChk, visual: vis, dimension: dim, mechanical: mech, totalCheck: total, defectCheck: defect, note: note };
+                        Object.keys(T2_NHAN_TRUONG).forEach(f => {
+                            let cu = truocDoCloud[f];
+                            let giaTriMoi = moi[f];
+                            if ((cu === undefined ? '' : cu) !== (giaTriMoi === undefined ? '' : giaTriMoi) && String(cu || '') !== String(giaTriMoi || '')) {
+                                danhSachThayDoiT2.push({ key, truong: T2_NHAN_TRUONG[f], cu: cu !== undefined ? cu : '', moi: giaTriMoi !== undefined ? giaTriMoi : '' });
+                            }
+                        });
+                    }
+
+                    dayData[key] = {
                         ...existingRowData,
-                        moldId: moldVal, 
-                        colorCheck: colChk, 
-                        visual: vis, 
-                        dimension: dim, 
-                        mechanical: mech, 
-                        totalCheck: total, 
-                        defectCheck: defect, 
-                        goodCheck: good, 
-                        overall: isNG ? 'NG' : 'OK', 
+                        moldId: moldVal,
+                        colorCheck: colChk,
+                        visual: vis,
+                        dimension: dim,
+                        mechanical: mech,
+                        totalCheck: total,
+                        defectCheck: defect,
+                        goodCheck: good,
+                        overall: isNG ? 'NG' : 'OK',
                         note: note
                     };
                 }
             });
+
+            if (!(await tab2XinLyDoSuaNeuCan(danhSachThayDoiT2, date))) return; // hủy toàn bộ lưu nếu có sửa dữ liệu cũ mà không nhập lý do
 
             tab2Store[date] = dayData;
 

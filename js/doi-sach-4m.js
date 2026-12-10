@@ -598,30 +598,42 @@ function qcLuuPhieuDoiSach() {
     }).catch(err => alert('⚠️ Lỗi lưu đối sách: ' + err.message));
 }
 
-// ===================== 6. XUẤT EXCEL =====================
-function qcXuatExcelDoiSach() {
+// ===================== 6. XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-05, xem js/export-chuan.js) =====================
+async function qcXuatExcelDoiSach() {
     let fromDate = document.getElementById('tab3FromDate').value || getTodayISO(), toDate = document.getElementById('tab3ToDate').value || getTodayISO();
     if (!tab3LastDisplayList.length) { alert('Không có dữ liệu lỗi để xuất!'); return; }
+    let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
     let pool = qcPoolHienTai();
-    let rows = tab3LastDisplayList.map((it, i) => {
+    let danhSach = maKhuonLoc ? tab3LastDisplayList.filter(it => String(it.moldId || '').toLowerCase().includes(maKhuonLoc)) : tab3LastDisplayList;
+    if (!danhSach.length) { alert('Không có dòng nào khớp mã khuôn đã lọc!'); return; }
+    let rows = danhSach.map((it, i) => {
         let pt = qcPhanTichLapLai(it, pool);
         let ds = it.doiSach || {};
         return {
-            'STT': i + 1, 'Ngày Phát Sinh': it.date, 'Nguồn Lỗi': it.source === 'TAB1' ? 'Tab 1' : it.source === 'TAB2' ? 'Tab 2' : (it.nguon === 'KH' ? 'Khách hàng trả về' : 'Công đoạn sau trả về'),
-            'Máy': qcTenMayDu(it.machine), 'Ca / Giờ': it.shiftTime, 'QC Ghi Nhận': it.inspector || '', 'Mã Khuôn': it.moldId || '',
-            'Hạng Mục / Loại Lỗi': it.category, 'SL Mẫu Lỗi': it.defectQty || '', 'Mô Tả Lỗi': it.description,
-            'Loại Lỗi Chuẩn': qcTenLoaiLoi(it.loaiLoi),
-            'Lần Đầu / Lặp Lại': pt.lapLai ? `Lặp lại – lần ${pt.lanThu}` : 'Lần đầu',
-            'Đã Từng Xảy Ra Ở': Object.keys(pt.theoMay).sort().map(m => `${m} x${pt.theoMay[m].length} (${pt.theoMay[m].join(', ')})`).join('; '),
-            'Nguyên Nhân Gốc': ds.nguyenNhan || '',
-            '4M - Con Người': ds.man || '', '4M - Thiết Bị': ds.machine || '', '4M - Vật Tư': ds.material || '', '4M - Thao Tác': ds.method || '',
-            'Đánh Giá Lặp Lại': ds.danhGiaLapLai || '',
-            'Người Phụ Trách': ds.phuTrach || '', 'Hạn': ds.hanXuLy || '',
-            'Trạng Thái': it.doiSach ? (ds.trangThai || '') : (it.savedAction ? 'Ghi chú cũ: ' + it.savedAction : 'Chưa lập đối sách')
+            STT: i + 1, NgayPhatSinh: it.date, NguonLoi: it.source === 'TAB1' ? 'Tab 1' : it.source === 'TAB2' ? 'Tab 2' : (it.nguon === 'KH' ? 'Khách hàng trả về' : 'Công đoạn sau trả về'),
+            May: qcTenMayDu(it.machine), CaGio: it.shiftTime, QC: it.inspector || '', MaKhuon: it.moldId || '',
+            HangMuc: it.category, SLLoi: it.defectQty || '', MoTa: it.description,
+            LoaiLoiChuan: qcTenLoaiLoi(it.loaiLoi),
+            LanDau: pt.lapLai ? `Lặp lại – lần ${pt.lanThu}` : 'Lần đầu',
+            TungXayRa: Object.keys(pt.theoMay).sort().map(m => `${m} x${pt.theoMay[m].length} (${pt.theoMay[m].join(', ')})`).join('; '),
+            NguyenNhanGoc: ds.nguyenNhan || '',
+            M_ConNguoi: ds.man || '', M_ThietBi: ds.machine || '', M_VatTu: ds.material || '', M_ThaoTac: ds.method || '',
+            DanhGiaLapLai: ds.danhGiaLapLai || '',
+            PhuTrach: ds.phuTrach || '', Han: ds.hanXuLy || '',
+            TrangThai: it.doiSach ? (ds.trangThai || '') : (it.savedAction ? 'Ghi chú cũ: ' + it.savedAction : 'Chưa lập đối sách')
         };
     });
-    let ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
-    ws['!cols'] = Object.keys(rows[0]).map(k => ({ wch: /4M|Đánh Giá|Nguyên Nhân|Mô Tả|Đã Từng/.test(k) ? 40 : 14 }));
-    XLSX.utils.book_append_sheet(wb, ws, 'DoiSach4M');
-    XLSX.writeFile(wb, `MES_QC_Tab3_DoiSach4M_${fromDate}_den_${toDate}.xlsx`);
+    await mxDongGoiExcel({
+        maBieu: 'BM-QC-05', sheetName: 'DoiSach4M',
+        columns: [
+            { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayPhatSinh', label: 'Ngày phát sinh', wch: 12 }, { key: 'NguonLoi', label: 'Nguồn lỗi', wch: 16 },
+            { key: 'May', label: 'Máy', wch: 12 }, { key: 'CaGio', label: 'Ca / Giờ', wch: 12 }, { key: 'QC', label: 'QC ghi nhận', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+            { key: 'HangMuc', label: 'Hạng mục / Loại lỗi', wch: 20 }, { key: 'SLLoi', label: 'SL mẫu lỗi', wch: 10 }, { key: 'MoTa', label: 'Mô tả lỗi', wch: 36 },
+            { key: 'LoaiLoiChuan', label: 'Loại lỗi chuẩn', wch: 16 }, { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'TungXayRa', label: 'Đã từng xảy ra ở', wch: 36 },
+            { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 30 }, { key: 'M_ConNguoi', label: '4M - Con người', wch: 26 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 26 },
+            { key: 'M_VatTu', label: '4M - Vật tư', wch: 26 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 26 }, { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 20 },
+            { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 12 }, { key: 'TrangThai', label: 'Trạng thái', wch: 20 }
+        ],
+        rows, tuNgay: fromDate, denNgay: toDate
+    });
 }

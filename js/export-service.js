@@ -40,98 +40,129 @@
         }
 
 
-        function exportTab2Excel() {
-            let date = document.getElementById('tab2Date').value, dayData = tab2Store[date];
-            if (!dayData) { alert("Chưa có dữ liệu Tab 2!"); return; }
+        // Xuất hồ sơ BM-QC-03 chuẩn Mattel: hỏi khoảng ngày + lọc mã khuôn, tiêu đề song ngữ,
+        // mã biểu/ngày xuất/người xuất, tên file chuẩn, tự lưu vào BM-QC-03_TuanKiem2h (xem js/export-chuan.js)
+        async function exportTab2Excel() {
+            let dateMacDinh = document.getElementById('tab2Date').value || getTodayISO();
+            let tuNgay = prompt('Xuất BM-QC-03 (Tuần kiểm 2h) từ ngày (YYYY-MM-DD):', dateMacDinh);
+            if (!tuNgay) return;
+            let denNgay = prompt('...đến ngày (YYYY-MM-DD) — để trùng ngày trên nếu chỉ xuất 1 ngày:', dateMacDinh) || tuNgay;
+            if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
+            let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+
             let rows = [];
-
-
-            let visibleShifts = ['Ca Ngày', 'Ca Đêm'];
-            if (tab2ShiftFilter === 'NGAY') visibleShifts = ['Ca Ngày'];
-            else if (tab2ShiftFilter === 'DEM') visibleShifts = ['Ca Đêm'];
-
-            for (let m of qcDsMay(tab2WorkshopFilter)) {
-                visibleShifts.forEach(shift => {
-                    let shiftInspector = getShiftInspector(dayData, shift, m);
-                    let allSlots = shift === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
-                    let slots = (tab2SlotFilter === 'ALL') ? allSlots : allSlots.filter(s => s === tab2SlotFilter);
-                    slots.forEach(slot => {
-                        let k = `M${m}_${shift}_${slot}`;
-                        let r = dayData[k] || {};
-                        let xFactor = m <= 10 ? 'Xưởng 2' : 'Xưởng 1';
-                        rows.push({
-                            "Phân Xưởng": xFactor,
-                            "Máy": qcTenMay(m),
-                            "Ca": shift,
-                            "Khung Giờ": `${slot} (${getSlotRangeText(slot)})`,
-                            "QC Ca": shiftInspector,
-                            "Mã Khuôn": r.moldId || '',
-                            "Màu Sắc": r.colorCheck || 'OK',
-                            "Ngoại Quan": r.visual || 'OK',
-                            "Kích Thước": r.dimension || 'OK',
-                            "Lắp Ráp": r.mechanical || 'OK',
-                            "SL Kiểm": r.totalCheck !== undefined ? r.totalCheck : 0,
-                            "SL Lỗi": r.defectCheck !== undefined ? r.defectCheck : 0,
-                            "SL Đạt": r.goodCheck !== undefined ? r.goodCheck : 0,
-                            "Đ.Giá": r.overall || 'OK',
-                            "Ghi Chú Lỗi": r.note || ''
+            let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
+            while (d <= end && dem < 93) {
+                let date = d.toISOString().substring(0, 10);
+                let dayData = tab2Store[date];
+                if (!dayData && isConnected && db) {
+                    try { let snap = await db.ref(`qc_tab2_store_v1/${date}`).once('value'); dayData = snap.val() || {}; }
+                    catch (e) { dayData = {}; }
+                }
+                dayData = dayData || {};
+                for (let m of qcDsMay('ALL')) {
+                    ['Ca Ngày', 'Ca Đêm'].forEach(shift => {
+                        let shiftInspector = getShiftInspector(dayData, shift, m);
+                        let allSlots = shift === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
+                        allSlots.forEach(slot => {
+                            let k = `M${m}_${shift}_${slot}`;
+                            let r = dayData[k];
+                            if (!r) return; // bỏ ô chưa từng nhập khi xuất hồ sơ lưu trữ
+                            if (maKhuonLoc && !String(r.moldId || '').toLowerCase().includes(maKhuonLoc)) return;
+                            let xFactor = m <= 10 ? 'Xưởng 2' : 'Xưởng 1';
+                            rows.push({
+                                Ngay: date, PhanXuong: xFactor, May: qcTenMay(m), Ca: shift,
+                                KhungGio: `${slot} (${getSlotRangeText(slot)})`, QC: shiftInspector, MaKhuon: r.moldId || '',
+                                MauSac: r.colorCheck || 'OK', NgoaiQuan: r.visual || 'OK', KichThuoc: r.dimension || 'OK', LapRap: r.mechanical || 'OK',
+                                SLKiem: r.totalCheck !== undefined ? r.totalCheck : 0, SLLoi: r.defectCheck !== undefined ? r.defectCheck : 0,
+                                SLDat: r.goodCheck !== undefined ? r.goodCheck : 0, DanhGia: r.overall || 'OK', GhiChu: r.note || ''
+                            });
                         });
                     });
-                });
+                }
+                d.setDate(d.getDate() + 1); dem++;
             }
-            let ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
-            let suffix = tab2SlotFilter !== 'ALL' ? `_${tab2SlotFilter.replace(':', 'h')}` : '';
-            XLSX.utils.book_append_sheet(wb, ws, "Tab2"); XLSX.writeFile(wb, `MES_QC_Tab2_${date}${suffix}.xlsx`);
+            await mxDongGoiExcel({
+                maBieu: 'BM-QC-03', sheetName: 'TuanKiem2h',
+                columns: [
+                    { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'PhanXuong', label: 'Phân xưởng', wch: 10 }, { key: 'May', label: 'Máy', wch: 10 },
+                    { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'KhungGio', label: 'Khung giờ', wch: 16 }, { key: 'QC', label: 'QC ca', wch: 14 },
+                    { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 },
+                    { key: 'KichThuoc', label: 'Kích thước', wch: 10 }, { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'SLKiem', label: 'SL kiểm', wch: 9 },
+                    { key: 'SLLoi', label: 'SL lỗi', wch: 9 }, { key: 'SLDat', label: 'SL đạt', wch: 9 }, { key: 'DanhGia', label: 'Đánh giá', wch: 9 }, { key: 'GhiChu', label: 'Ghi chú', wch: 28 }
+                ],
+                rows, tuNgay, denNgay
+            });
         }
 
 
-        async function exportBackupJson() {
-            if (!checkAuthOrAlert()) return;
+        // Toàn bộ nhánh Firebase cần có trong 1 bản sao lưu đầy đủ (HT-Z-QP-15 mục 6, phần SAO LƯU).
+        // Không gồm qc_nhac_v1 (hàng đợi Zalo, dữ liệu tạm) và mold_prod/mold_catalog MES (bản sao từ MES, tái tạo được).
+        const MX_SAOLUU_NHANH = [
+            'qc_tab1_store_v1', 'qc_tab2_store_v1', 'qc_tab3_actions_v1', 'qc_mold_resin_store_v1', 'hmi_mold_preset_store_v1',
+            'qc_dk_ep_chuan_v1', 'qc_dk_ep_check_v1', 'qc_khuon_tay_v1', 'qc_dk_dung_may_v1',
+            'qc_defect_memory_v1', 'qc_fai_v1', 'qc_fai_mau_v1', 'qc_fai_cfg_v1', 'qc_phan_quyen_v1',
+            'qc_in_deco_v1', 'qc_in_doima_v1', 'qc_return_store_v1', 'qc_chi_phi_v1', 'qc_in_store_v1', 'qc_nhatky_suadoi_v1'
+        ];
+
+        // tuDong=true khi được gọi tự động (không hỏi xác nhận đăng nhập, không alert nếu lỗi — xem mxKiemTraSaoLuuTuDong)
+        async function exportBackupJson(tuDong) {
+            if (!tuDong && !checkAuthOrAlert()) return;
+            if (!isConnected || !db) { if (!tuDong) alert("⚠️ Không thể kết nối tới Firebase Database."); return; }
             try {
-                // Tải toàn bộ dữ liệu từ Cloud nếu có kết nối để bản backup đầy đủ nhất
-                let t1Cloud = {}, t2Cloud = {}, t3Cloud = {}, moldResinCloud = {}, hmiCloud = {};
-                if (isConnected && db) {
-                    let [s1, s2, s3, sMr, sHmi] = await Promise.all([
-                        db.ref('qc_tab1_store_v1').once('value'),
-                        db.ref('qc_tab2_store_v1').once('value'),
-                        db.ref('qc_tab3_actions_v1').once('value'),
-                        db.ref('qc_mold_resin_store_v1').once('value'),
-                        db.ref('hmi_mold_preset_store_v1').once('value')
-                    ]);
-                    t1Cloud = s1.val() || {};
-                    t2Cloud = s2.val() || {};
-                    t3Cloud = s3.val() || {};
-                    moldResinCloud = sMr.val() || {};
-                    hmiCloud = sHmi.val() || {};
-                }
+                let duLieu = {};
+                await Promise.all(MX_SAOLUU_NHANH.map(async nhanh => {
+                    try { let s = await db.ref(nhanh).once('value'); duLieu[nhanh] = cleanPayloadForFirebase(s.val() || {}); }
+                    catch (e) { duLieu[nhanh] = { _loiDoc: 'Không đọc được nhánh này: ' + e.message }; }
+                }));
+                // Ưu tiên dữ liệu đang có trên máy (chưa kịp đồng bộ) cho các store có bộ nhớ cục bộ tương ứng
+                duLieu.qc_tab1_store_v1 = { ...duLieu.qc_tab1_store_v1, ...tab1Store };
+                duLieu.qc_tab2_store_v1 = { ...duLieu.qc_tab2_store_v1, ...tab2Store };
+                duLieu.qc_tab3_actions_v1 = { ...duLieu.qc_tab3_actions_v1, ...tab3ActionNotesStore };
+                duLieu.qc_mold_resin_store_v1 = { ...duLieu.qc_mold_resin_store_v1, ...moldResinStore };
+                duLieu.hmi_mold_preset_store_v1 = { ...duLieu.hmi_mold_preset_store_v1, ...hmiMoldPresetStore };
 
                 let backupData = {
-                    version: "1.0",
-                    app: "QC_HAITHIEN_SYSTEM",
+                    version: "2.0", app: "QC_HAITHIEN_SYSTEM",
                     exportedAt: new Date().toISOString(),
                     exportedBy: currentUser ? currentUser.email : "QC User",
-                    qc_tab1_store_v1: cleanPayloadForFirebase({ ...t1Cloud, ...tab1Store }),
-                    qc_tab2_store_v1: cleanPayloadForFirebase({ ...t2Cloud, ...tab2Store }),
-                    qc_tab3_actions_v1: cleanPayloadForFirebase({ ...t3Cloud, ...tab3ActionNotesStore }),
-                    qc_mold_resin_store_v1: cleanPayloadForFirebase({ ...moldResinCloud, ...moldResinStore }),
-                    hmi_mold_preset_store_v1: cleanPayloadForFirebase({ ...hmiCloud, ...hmiMoldPresetStore })
+                    tuDong: !!tuDong,
+                    ...duLieu
                 };
 
                 let jsonStr = JSON.stringify(backupData, null, 2);
                 let blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
-                let url = URL.createObjectURL(blob);
-                let a = document.createElement("a");
-                let timeStr = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
-                a.href = url;
-                a.download = `QC_HAITHIEN_BACKUP_${timeStr}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                alert(`✅ Đã tải file sao lưu JSON thành công!\n\nTên file: QC_HAITHIEN_BACKUP_${timeStr}.json\nLưu trữ an toàn trên máy tính của bạn.`);
+                let thang = new Date().toISOString().substring(0, 7), nam = thang.substring(0, 4);
+                let tenFile = `QC_SaoLuu_${thang}.json`;
+                let ketQua = await mxLuuVaoThuMuc('SAOLUU', tenFile, blob, [nam]);
+                localStorage.setItem('qc_saoluu_thang_cuoi', thang);
+                if (!tuDong) {
+                    if (ketQua.daLuuVaoThuMuc) alert(`✅ Đã sao lưu TOÀN BỘ dữ liệu (đủ ${MX_SAOLUU_NHANH.length} nhánh)!\n\nĐã tự lưu vào: ${ketQua.duongDan}`);
+                    else alert(`✅ Đã sao lưu toàn bộ dữ liệu (tải về Downloads).\n${ketQua.goiY || ''}\n\n💡 Bấm "🔑 Cấp quyền thư mục hồ sơ" để lần sau tự lưu đúng chỗ và tự động hàng tháng.`);
+                } else {
+                    console.log(`✅ Tự động sao lưu hàng tháng thành công: ${ketQua.duongDan || tenFile}`);
+                }
+                return ketQua;
             } catch (err) {
-                alert("⚠️ Lỗi xuất file sao lưu: " + err.message);
+                if (!tuDong) alert("⚠️ Lỗi xuất file sao lưu: " + err.message);
+                else console.warn('⚠️ Tự động sao lưu hàng tháng thất bại:', err);
             }
+        }
+
+        // Gọi mỗi khi đăng nhập thành công (xem js/auth.js setAppMode). Chỉ TỰ ĐỘNG chạy im lặng nếu QC đã từng
+        // bấm "🔑 Cấp quyền thư mục hồ sơ" (xem js/export-chuan.js) — nếu chưa cấp quyền thì KHÔNG tự tải file JSON
+        // xuống Downloads mỗi tháng (sẽ gây phiền), chỉ cần QC tự bấm nút "💾 Sao lưu toàn bộ" khi cần.
+        async function mxKiemTraSaoLuuTuDong() {
+            try {
+                if (typeof mxLayTayThuMucDaLuu !== 'function') return;
+                let thangHienTai = new Date().toISOString().substring(0, 7);
+                if (localStorage.getItem('qc_saoluu_thang_cuoi') === thangHienTai) return;
+                let handle = await mxLayTayThuMucDaLuu();
+                if (!handle) return;
+                let quyen = await handle.queryPermission({ mode: 'readwrite' });
+                if (quyen !== 'granted') return;
+                await exportBackupJson(true);
+            } catch (e) { console.warn('Lỗi kiểm tra sao lưu tự động:', e); }
         }
 
 
