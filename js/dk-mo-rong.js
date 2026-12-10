@@ -209,6 +209,19 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
         let dsModel = [String(modelGhiDe || cfg.model || DK_AI_MODEL.gemini)];
         DK_AI_GEMINI_DU_PHONG.forEach(x => { if (!dsModel.includes(x)) dsModel.push(x); });
         let loiCuoi = null;
+        // Gọi generateContent 1 lượt với 1 genCfg cho trước – tách hàm để có thể gọi lại khi cần bỏ thinkingConfig.
+        let goiGemini = async (mg, genCfg) => {
+            let r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mg)}:generateContent`, {
+                method: 'POST', signal,
+                headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
+                body: JSON.stringify({
+                    contents: [{ parts: anh.map(d => ({ inline_data: { mime_type: 'image/jpeg', data: d } })).concat([{ text: cauHoi }]) }],
+                    generationConfig: genCfg
+                })
+            });
+            let j = await r.json().catch(() => ({}));
+            return { r, j };
+        };
         for (let mi = 0; mi < dsModel.length && !text; mi++) {
             let mg = dsModel[mi];
             for (let lan = 0; lan < (mi === 0 ? 2 : 1) && !text; lan++) {
@@ -216,19 +229,18 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
                 if (mi > 0 && lan === 0) dkAiBaoTien(`Model chính quá tải – chuyển sang ${mg}...`);
                 let genCfg = { responseMimeType: 'application/json' };
                 // Tắt/giảm chế độ "suy nghĩ" của Gemini – đọc ảnh không cần, mà làm chậm nhiều.
-                // Áp dụng cho CẢ model chính lẫn các model dự phòng (gemini-flash-latest, gemini-flash-lite-latest...) –
-                // trước đây chỉ khớp "gemini-2.5-flash"/"gemini-3..9" nên các model dự phòng bị bỏ sót, chạy "suy nghĩ" không giới hạn → rất chậm/treo.
-                if (/^gemini-(2\.5-flash|flash)/.test(mg)) genCfg.thinkingConfig = { thinkingBudget: 0 };
+                // Áp dụng cho model "flash" thường (không áp dụng cho model "lite" – các bản lite đã test thực tế
+                // KHÔNG hỗ trợ trường thinkingConfig, gửi vào sẽ bị Google trả lỗi 400 "invalid argument").
+                if (/lite/i.test(mg)) { /* bỏ qua, không set thinkingConfig cho model lite */ }
+                else if (/^gemini-(2\.5-flash|flash)/.test(mg)) genCfg.thinkingConfig = { thinkingBudget: 0 };
                 else if (/^gemini-[3-9]/.test(mg)) genCfg.thinkingConfig = { thinkingLevel: 'low' };
-                let r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mg)}:generateContent`, {
-                    method: 'POST', signal,
-                    headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
-                    body: JSON.stringify({
-                        contents: [{ parts: anh.map(d => ({ inline_data: { mime_type: 'image/jpeg', data: d } })).concat([{ text: cauHoi }]) }],
-                        generationConfig: genCfg
-                    })
-                });
-                let j = await r.json().catch(() => ({}));
+                let { r, j } = await goiGemini(mg, genCfg);
+                // Phòng hờ: nếu model nào đó (ngoài các model "lite" đã biết) cũng không chấp nhận
+                // thinkingConfig và trả lỗi 400 -> thử lại NGAY model này 1 lần nữa nhưng bỏ thinkingConfig,
+                // trước khi coi là lỗi thật/chuyển model khác.
+                if (!r.ok && r.status === 400 && genCfg.thinkingConfig) {
+                    ({ r, j } = await goiGemini(mg, { responseMimeType: 'application/json' }));
+                }
                 if (r.ok) {
                     text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
                     if (!text) loiCuoi = new Error('Gemini (' + mg + ') không trả về nội dung');
@@ -240,8 +252,13 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
                 let chiTietThem = [errObj.status, errObj.details ? JSON.stringify(errObj.details) : ''].filter(Boolean).join(' – ');
                 loiCuoi = new Error((errObj.message || ('Gemini API lỗi ' + r.status)) + (chiTietThem ? ' [' + chiTietThem + ']' : ''));
                 console.warn('Gemini', mg, r.status, j);
-                if (r.status === 404 || r.status === 400 && /model/i.test(loiCuoi.message)) break;   // model không tồn tại -> sang model khác
-                if (![429, 500, 503].includes(r.status)) throw loiCuoi;                             // lỗi khóa/quyền -> báo ngay
+                // 401/403 = khóa API sai/hết quyền -> lỗi này giống nhau ở MỌI model, thử model khác cũng vô ích -> báo ngay.
+                // Mọi lỗi khác (404 model không tồn tại/đã ngừng hỗ trợ, 400 invalid argument, 429/500/503 quá tải...)
+                // đều CHUYỂN SANG MODEL DỰ PHÒNG TIẾP THEO thay vì báo lỗi ngay – để phòng trường hợp Google âm thầm
+                // ngừng hỗ trợ 1 model (như gemini-2.5-flash bị rút ngày 2026-12-10, trả về lỗi 404 hoặc 400 tuỳ lúc,
+                // không rõ ràng để lọc theo status/message) mà vẫn còn model dự phòng dùng được.
+                if (![429, 500, 503].includes(r.status) && r.status !== 401 && r.status !== 403) break;   // không phải quá tải -> thử model khác luôn, không lặp lại model này
+                if (r.status === 401 || r.status === 403) throw loiCuoi;                                  // khóa API sai/hết quyền -> báo ngay, đổi model không ích gì
             }
         }
         if (!text) throw new Error((loiCuoi ? loiCuoi.message : 'Gemini không phản hồi') + ' (đã thử: ' + dsModel.join(', ') + ')');
