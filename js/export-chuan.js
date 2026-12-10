@@ -8,10 +8,12 @@
  * trình duyệt hỗ trợ và đã được QC cấp quyền 1 lần) — nếu không, tự động
  * tải file thường (rơi vào thư mục Downloads) và nhắc QC tự chuyển vào đúng chỗ.
  *
- * LƯU Ý: các câu tiêu đề tiếng Trung dưới đây (MX_TIEU_DE) là bản dịch tốt
- * nhất của Claude, CHƯA được người biết tiếng Trung xác nhận — nên nhờ
- * người phụ trách đối chiếu với form giấy gốc / bên Mattel trước khi dùng
- * chính thức cho đợt đánh giá. Sửa trực tiếp trong object MX_TIEU_DE bên dưới.
+ * LƯU Ý: các câu tiêu đề tiếng Trung trong MX_TIEU_DE/MX_CONG_TY ĐÃ được cập
+ * nhật theo đúng chữ trên form giấy gốc HT-Z-QR-08 (ảnh chụp biểu giấy công
+ * ty cung cấp ngày 2026-12-10) cho riêng biểu đó; các mã biểu khác (BM-QC-02/
+ * 03/05, NHẬT KÝ, SAO LƯU) vẫn là bản dịch của Claude, CHƯA đối chiếu với form
+ * giấy gốc — nhờ người phụ trách xác nhận lại trước khi dùng chính thức.
+ * Sửa trực tiếp trong object MX_TIEU_DE / MX_CONG_TY bên dưới nếu cần.
  */
 
 // ===================== 1. CẤU HÌNH MÃ BIỂU =====================
@@ -24,8 +26,11 @@ const MX_THU_MUC = {
     'NHATKY': 'NhatKy_SuaDoi',
     'SAOLUU': 'SaoLuu_HangThang'
 };
+// Dòng đầu tiên trên mọi file xuất — tên xưởng/công ty song ngữ, lấy theo đúng
+// chữ trên form giấy gốc HT-Z-QR-08 (dùng chung cho mọi biểu vì cùng 1 xưởng)
+const MX_CONG_TY = { vi: 'XƯỞNG ÉP NHỰA HẢI TÂN', cn: '海天注塑车间' };
 const MX_TIEU_DE = {
-    'HT-Z-QR-08': { vi: 'BẢNG ĐIỀU KIỆN ÉP (ĐẦU CA & ĐỔI KHUÔN)', cn: '注塑条件记录表' },
+    'HT-Z-QR-08': { vi: 'BIỂU ĐIỀU KIỆN HÌNH THÀNH MÁY ÉP NHỰA (HAITIAN)', cn: '注塑机成型条件表' },
     'BM-QC-02': { vi: 'PHIẾU KIỂM HÀNG ĐẦU TIÊN (首件)', cn: '首件检验记录表' },
     'BM-QC-03': { vi: 'PHIẾU KIỂM TRA SẢN PHẨM ĐỊNH KỲ (2 GIỜ / LẦN)', cn: '定期巡检记录表（每2小时）' },
     'BM-QC-05': { vi: 'BÁO CÁO PHÂN TÍCH LỖI 4M (ĐỐI SÁCH)', cn: '4M不良分析报告' },
@@ -138,14 +143,15 @@ function mxNguoiXuat() {
 }
 
 // ===================== 5. ĐÓNG GÓI EXCEL CÓ TIÊU ĐỀ SONG NGỮ + MÃ BIỂU + STAMP =====================
-// cfg: { maBieu, sheetName, columns:[{key,label,wch}], rows:[obj], tuNgay, denNgay, ghiChuThem }
-async function mxDongGoiExcel(cfg) {
-    if (typeof XLSX === 'undefined') { alert('⚠️ Chưa tải được thư viện Excel.'); return null; }
-    let { maBieu, sheetName, columns, rows, tuNgay, denNgay, ghiChuThem } = cfg;
-    if (!rows || !rows.length) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
-    let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
+// cfg dạng 1 sheet (như cũ): { maBieu, sheetName, columns:[{key,label,wch}], rows:[obj], tuNgay, denNgay, ghiChuThem }
+// cfg dạng nhiều sheet: { maBieu, tuNgay, denNgay, sheets:[{sheetName, columns, rows, ghiChuThem}, ...] }
+//   — sheet đầu tiên là sheet chính (Excel sẽ mở ra ngay sheet này), các sheet sau là chi tiết bổ sung.
+//   Mỗi sheet đều có đủ dòng tiêu đề công ty + tên biểu + stamp, để in/xem riêng từng sheet vẫn rõ nguồn gốc.
+function mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay) {
+    let { columns, rows, ghiChuThem } = sheetConf;
     let soCot = columns.length;
     let aoa = [];
+    aoa.push([`${MX_CONG_TY.vi} / ${MX_CONG_TY.cn}`]);
     aoa.push([`${td.vi} / ${td.cn}`]);
     aoa.push([`Mã biểu: ${maBieu}    |    Ngày xuất: ${getTodayISO ? getTodayISO() : new Date().toISOString().substring(0, 10)}    |    Người xuất: ${mxNguoiXuat()}    |    Khoảng ngày: ${tuNgay || ''} → ${denNgay || tuNgay || ''}`]);
     if (ghiChuThem) aoa.push([ghiChuThem]);
@@ -157,12 +163,15 @@ async function mxDongGoiExcel(cfg) {
     let ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 0, c: soCot - 1 } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: soCot - 1 } }
+        { s: { r: 1, c: 0 }, e: { r: 1, c: soCot - 1 } },
+        { s: { r: 2, c: 0 }, e: { r: 2, c: soCot - 1 } }
     ];
-    if (ghiChuThem) ws['!merges'].push({ s: { r: 2, c: 0 }, e: { r: 2, c: soCot - 1 } });
-    let titleCell = ws[XLSX.utils.encode_cell({ r: 0, c: 0 })];
+    if (ghiChuThem) ws['!merges'].push({ s: { r: 3, c: 0 }, e: { r: 3, c: soCot - 1 } });
+    let congTyCell = ws[XLSX.utils.encode_cell({ r: 0, c: 0 })];
+    if (congTyCell) congTyCell.s = { font: { bold: true, sz: 11, color: { rgb: '0369A1' } }, alignment: { horizontal: 'center' } };
+    let titleCell = ws[XLSX.utils.encode_cell({ r: 1, c: 0 })];
     if (titleCell) titleCell.s = { font: { bold: true, sz: 13 }, alignment: { horizontal: 'center' } };
-    let metaCell = ws[XLSX.utils.encode_cell({ r: 1, c: 0 })];
+    let metaCell = ws[XLSX.utils.encode_cell({ r: 2, c: 0 })];
     if (metaCell) metaCell.s = { font: { italic: true, sz: 9, color: { rgb: '555555' } } };
     columns.forEach((c, i) => {
         let cell = ws[XLSX.utils.encode_cell({ r: headerRowIdx, c: i })];
@@ -170,9 +179,25 @@ async function mxDongGoiExcel(cfg) {
     });
     ws['!cols'] = columns.map(c => ({ wch: c.wch || 14 }));
     ws['!rows'] = [{ hpt: 22 }];
+    return ws;
+}
+
+async function mxDongGoiExcel(cfg) {
+    if (typeof XLSX === 'undefined') { alert('⚠️ Chưa tải được thư viện Excel.'); return null; }
+    let { maBieu, tuNgay, denNgay } = cfg;
+    let danhSachSheet = cfg.sheets && cfg.sheets.length
+        ? cfg.sheets
+        : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem }];
+    let coDuLieu = danhSachSheet.some(s => s.rows && s.rows.length);
+    if (!coDuLieu) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
+    let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
 
     let wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, sheetName || maBieu);
+    danhSachSheet.forEach(sheetConf => {
+        if (!sheetConf.rows || !sheetConf.rows.length) return; // bỏ qua sheet rỗng, không chèn sheet trống vào file
+        let ws = mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay);
+        XLSX.utils.book_append_sheet(wb, ws, sheetConf.sheetName || maBieu);
+    });
     let arrayBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     let blob = new Blob([arrayBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay);

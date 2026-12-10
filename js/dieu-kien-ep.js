@@ -823,7 +823,11 @@ function dkMoKiemTra(date, ca, m) {
                 <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="dkApDungVit()">Áp dụng</button>
             </div>
         </div>` : ''}
-        <div class="small mb-2 opacity-75">${[info.tenSP || info.maSP, info.nhua && ('Nhựa: ' + info.nhua), info.mau && ('Màu: ' + info.mau), info.cavity && ('Cavity: ' + info.cavity)].filter(Boolean).map(escapeHtml).join(' · ')}</div>`;
+        <div class="small mb-2 opacity-75">${[info.tenSP || info.maSP, info.nhua && ('Nhựa: ' + info.nhua), info.mau && ('Màu: ' + info.mau), info.cavity && ('Cavity: ' + info.cavity)].filter(Boolean).map(escapeHtml).join(' · ')}</div>
+        <div class="d-flex justify-content-end mb-2">
+            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" onclick="dkTatCaDungChuan()"
+                title="Điền nhanh Thực tế = Chuẩn cho MỌI thông số cài đặt (không áp dụng cho thông số △ – những thông số đó vẫn bắt buộc QC tự đo và gõ tay). Dùng khi máy vẫn đang chạy đúng cài đặt chuẩn, khỏi phải gõ tay từng ô.">✅ Đạt theo chuẩn (tất cả)</button>
+        </div>`;
     let thamKhao = '';
     DK_NHOM.forEach(g => {
         let kiem = [], tk = [];
@@ -886,6 +890,12 @@ function dkNhomDungChuan(maNhom) {
         inp.value = s.c;
         dkCapNhatDong(inp);
     });
+}
+// Nút tổng ở đầu form "✅ Đạt theo chuẩn (tất cả)" — chạy dkNhomDungChuan cho MỌI nhóm đang hiển thị trong 1 lần bấm,
+// thay vì phải bấm từng nhóm. Thông số △ (tam) vẫn bị bỏ qua y hệt dkNhomDungChuan — vẫn bắt buộc QC tự đo/gõ tay.
+function dkTatCaDungChuan() {
+    if (!dkDangKiem) return;
+    document.querySelectorAll('#dkKiemModalBody .dk-nhom-kiem').forEach(el => dkNhomDungChuan(el.dataset.nhom));
 }
 
 async function dkLuuKiemTra() {
@@ -1217,17 +1227,25 @@ async function exportDieuKienEpExcel() {
         });
         d.setDate(d.getDate() + 1); dem++;
     }
-    let baseCols = [
-        { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'May', label: 'Máy', wch: 12 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+    // Sheet 1 (chính, mở ra trước) — tóm tắt đúng 12 cột theo mẫu khách yêu cầu
+    let tomTatCols = [
+        { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'May', label: 'Máy', wch: 14 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 16 },
         { key: 'MaSP', label: 'Mã sản phẩm', wch: 14 }, { key: 'TenSP', label: 'Tên sản phẩm', wch: 20 }, { key: 'Nhua', label: 'Loại nhựa', wch: 12 }, { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Cavity', label: 'Số cavity', wch: 9 },
-        { key: 'Loai', label: 'Loại kiểm', wch: 16 }, { key: 'KetQua', label: 'Kết quả', wch: 9 }, { key: 'NguoiKiem', label: 'Người kiểm', wch: 14 }, { key: 'Email', label: 'Tài khoản', wch: 20 },
-        { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+        { key: 'Loai', label: 'Loại kiểm', wch: 14 }, { key: 'KetQua', label: 'Kết quả', wch: 9 }, { key: 'NguoiKiem', label: 'Người kiểm', wch: 14 }
     ];
+    // Sheet 2 (chi tiết) — đủ cột như biểu giấy gốc: 15 cột gốc + toàn bộ thông số máy ép từng nhóm
+    let baseCols = tomTatCols.concat([
+        { key: 'Email', label: 'Tài khoản', wch: 20 }, { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+    ]);
     let tsCols = thongSo.map(p => ({ key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten}${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 11 }));
     await mxDongGoiExcel({
-        maBieu: 'HT-Z-QR-08', sheetName: 'DieuKienEp',
-        columns: baseCols.concat(tsCols),
-        rows, tuNgay, denNgay,
-        ghiChuThem: 'Các cột từ "NH:" trở đi là chi tiết thông số máy ép theo từng nhóm (xem nhãn cột để biết nhóm + đơn vị).'
+        maBieu: 'HT-Z-QR-08', tuNgay, denNgay,
+        sheets: [
+            { sheetName: 'TongHop', columns: tomTatCols, rows },
+            {
+                sheetName: 'ChiTietThongSo', columns: baseCols.concat(tsCols), rows,
+                ghiChuThem: 'Các cột từ "NH:" trở đi là chi tiết thông số máy ép theo từng nhóm (xem nhãn cột để biết nhóm + đơn vị). Sheet "Tổng hợp" là bản tóm tắt dùng để xem/đối chiếu nhanh.'
+            }
+        ]
     });
 }
