@@ -48,13 +48,19 @@
                 <button id="btnToggleAuth" class="btn btn-sm btn-3d-amber px-3" onclick="handleAuthToggle()">
                     🔑 ĐĂNG NHẬP
                 </button>
-                <button class="btn btn-sm btn-3d-primary px-3" onclick="exportBackupJson()" title="Tải toàn bộ dữ liệu máy/khuôn/lỗi thành file JSON để lưu trữ">
-                    📥 Sao Lưu JSON
+                <button class="btn btn-sm btn-3d-primary px-3" onclick="exportBackupJson()" title="Tải toàn bộ dữ liệu (đủ các tab) thành file JSON để lưu trữ — phục vụ HT-Z-QP-15 mục 6">
+                    📥 Sao Lưu Toàn Bộ
                 </button>
                 <label class="btn btn-sm btn-3d-primary px-3 m-0" style="cursor:pointer;" title="Nhập file JSON đã sao lưu để khôi phục lại dữ liệu">
                     📤 Khôi Phục JSON
                     <input type="file" id="importJsonInput" accept=".json" style="display:none;" onchange="importBackupJson(this)">
                 </label>
+                <button class="btn btn-sm btn-outline-secondary px-3" onclick="mxXinQuyenThuMuc()" title="Chỉ cần bấm 1 lần — sau đó mọi file xuất Excel + sao lưu hàng tháng tự lưu đúng thư mục D:\audit mattel\HoSoDienTu_HTZ, không cần tự chuyển tay nữa (chỉ Chrome/Edge)">
+                    🔑 Cấp Quyền Thư Mục Hồ Sơ
+                </button>
+                <button class="btn btn-sm btn-outline-info px-3" onclick="nkXuatExcel()" title="Xuất nhật ký sửa dữ liệu (người sửa/thời gian/giá trị cũ-mới/lý do) — phục vụ HT-Z-QP-15 mục 6">
+                    📋 Xuất Nhật Ký Sửa
+                </button>
                 <button class="btn btn-sm btn-3d-primary px-3" onclick="configZaloWebhook()">
                     💬 Cài Đặt Zalo Webhook
                 </button>
@@ -1008,24 +1014,25 @@
     <script src="js/state.js?v=20261113c"></script>
     <script src="js/theme.js?v=20261113c"></script>
     <script src="js/utils.js?v=20261125a"></script>
-    <script src="js/auth.js?v=20261205a"></script>
+    <script src="js/export-chuan.js?v=20261210a"></script>
+    <script src="js/auth.js?v=20261210a"></script>
     <script src="js/firebase-service.js?v=20261113c"></script>
     <script src="js/mes-sync.js?v=20261116a"></script>
     <script src="js/zalo.js?v=20261113c"></script>
     <script src="js/image-service.js?v=20261113c"></script>
     <script src="js/tab1.js?v=20261113c"></script>
-    <script src="js/tab2.js?v=20261128a"></script>
-    <script src="js/doi-sach-4m.js?v=20261113c"></script>
+    <script src="js/tab2.js?v=20261210a"></script>
+    <script src="js/doi-sach-4m.js?v=20261210a"></script>
     <script src="js/tab3.js?v=20261113c"></script>
-    <script src="js/tab-in.js?v=20261207c"></script>
+    <script src="js/tab-in.js?v=20261208a"></script>
     <script src="js/in-doi-ma.js?v=20261202a"></script>
-    <script src="js/tra-ve.js?v=20261203a"></script>
-    <script src="js/dieu-kien-ep.js?v=20261128b"></script>
-    <script src="js/dk-mo-rong.js?v=20261207c"></script>
+    <script src="js/tra-ve.js?v=20261210a"></script>
+    <script src="js/dieu-kien-ep.js?v=20261210a"></script>
+    <script src="js/dk-mo-rong.js?v=20261207d"></script>
     <script src="js/chi-phi-chat-luong.js?v=20261205a"></script>
     <script src="js/phan-quyen.js?v=20261125a"></script>
-    <script src="js/kiem-dau-lo.js?v=20261126a"></script>
-    <script src="js/export-service.js?v=20261113c"></script>
+    <script src="js/kiem-dau-lo.js?v=20261210a"></script>
+    <script src="js/export-service.js?v=20261210a"></script>
     <script src="js/app.js?v=20261113c"></script>
 </body>
 
