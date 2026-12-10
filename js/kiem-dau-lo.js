@@ -1014,12 +1014,17 @@ ${dongThem.join('')}
 // ===================== 11. XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-02, xem js/export-chuan.js) =====================
 async function faiXuatExcel() {
     if (typeof XLSX === 'undefined') { alert('Chưa tải được thư viện Excel.'); return; }
-    let den = prompt('Xuất phiếu từ ngày (YYYY-MM-DD) đến ngày đang xem.\nNhập ngày bắt đầu:', faiXem.date);
-    if (!den) return;
-    let tu = den.trim(), toi = faiXem.date;
-    if (tu > toi) [tu, toi] = [toi, tu];
-    let maHangLoc = (prompt('Lọc theo mã hàng / tên SP (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
-    let loLoc = (prompt('Lọc theo mã đơn / lô (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let chon = await mxHoiKhoangNgay({
+        tieuDe: '📑 Xuất BM-QC-02 (Kiện đầu)', macDinhTu: faiXem.date, macDinhDen: faiXem.date,
+        locs: [
+            { id: 'maHang', label: 'Lọc mã hàng / tên SP', placeholder: 'Để trống nếu lấy tất cả' },
+            { id: 'lo', label: 'Lọc mã đơn / lô', placeholder: 'Để trống nếu lấy tất cả' }
+        ]
+    });
+    if (!chon) return;
+    let { tuNgay: tu, denNgay: toi, locs } = chon;
+    let maHangLoc = (locs.maHang || '').toLowerCase();
+    let loLoc = (locs.lo || '').toLowerCase();
     let rows = [];
     let d = new Date(tu + 'T00:00:00'), end = new Date(toi + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {

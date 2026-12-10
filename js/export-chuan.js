@@ -205,13 +205,81 @@ function mxBoLocHtml(prefix) {
             <input type="text" id="${prefix}Lo" class="form-control form-control-sm d-inline-block rounded-pill" style="width:120px;" placeholder="Lọc số lô/đơn...">`;
 }
 
-// ===================== 7. XUẤT NHẬT KÝ SỬA (dùng chung mọi biểu ghi vào qc_nhatky_suadoi_v1) =====================
+// ===================== 7. HỘP THOẠI CHỌN KHOẢNG NGÀY + BỘ LỌC (thay cho nhiều prompt() nối tiếp) =====================
+function mxTaoModalLoc() {
+    let id = 'mxModalLoc';
+    let el = document.getElementById(id);
+    if (el) return el;
+    let div = document.createElement('div');
+    div.innerHTML = `
+    <div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content qc-modal-content rounded-4">
+                <div class="modal-header py-2" style="background: linear-gradient(90deg, #0284c7, #0369a1);">
+                    <h6 class="modal-title fw-bold m-0 text-white" id="${id}Title">Xuất Excel</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-3" id="${id}Body"></div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-3" id="${id}BtnOk">✅ Xuất</button>
+                </div>
+            </div>
+        </div>
+    </div>`;
+    el = div.firstElementChild;
+    document.body.appendChild(el);
+    return el;
+}
+
+// cfg: { tieuDe, macDinhTu, macDinhDen, locs:[{id,label,placeholder}] }
+// Trả về Promise<null | { tuNgay, denNgay, locs:{id:value} }>
+function mxHoiKhoangNgay(cfg) {
+    return new Promise(resolve => {
+        let el = mxTaoModalLoc();
+        document.getElementById('mxModalLocTitle').textContent = cfg.tieuDe || 'Xuất Excel';
+        let locsHtml = (cfg.locs || []).map(l => `
+            <div class="mb-2">
+                <label class="form-label small fw-bold mb-1">${l.label}</label>
+                <input type="text" class="form-control form-control-sm" id="mxLoc_${l.id}" placeholder="${l.placeholder || 'Để trống nếu lấy tất cả'}">
+            </div>`).join('');
+        document.getElementById('mxModalLocBody').innerHTML = `
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small fw-bold mb-1">Từ ngày</label>
+                    <input type="date" class="form-control form-control-sm qc-date-input" id="mxTuNgay" value="${cfg.macDinhTu || ''}">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-bold mb-1">Đến ngày</label>
+                    <input type="date" class="form-control form-control-sm qc-date-input" id="mxDenNgay" value="${cfg.macDinhDen || cfg.macDinhTu || ''}">
+                </div>
+            </div>
+            ${locsHtml}`;
+        let modal = bootstrap.Modal.getOrCreateInstance(el);
+        let daXong = false;
+        let btnOk = document.getElementById('mxModalLocBtnOk');
+        btnOk.onclick = () => {
+            let tuNgay = document.getElementById('mxTuNgay').value;
+            let denNgay = document.getElementById('mxDenNgay').value || tuNgay;
+            if (!tuNgay) { alert('⚠️ Phải chọn ít nhất "Từ ngày".'); return; }
+            if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
+            let locs = {};
+            (cfg.locs || []).forEach(l => { locs[l.id] = (document.getElementById(`mxLoc_${l.id}`).value || '').trim(); });
+            daXong = true;
+            modal.hide();
+            resolve({ tuNgay, denNgay, locs });
+        };
+        el.addEventListener('hidden.bs.modal', () => { if (!daXong) resolve(null); }, { once: true });
+        modal.show();
+    });
+}
+
+// ===================== 8. XUẤT NHẬT KÝ SỬA (dùng chung mọi biểu ghi vào qc_nhatky_suadoi_v1) =====================
 async function nkXuatExcel() {
     if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
-    let tuNgay = prompt('Xuất nhật ký sửa từ ngày (YYYY-MM-DD):', getTodayISO ? getTodayISO() : '');
-    if (!tuNgay) return;
-    let denNgay = prompt('...đến ngày (YYYY-MM-DD):', tuNgay) || tuNgay;
-    if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
+    let chon = await mxHoiKhoangNgay({ tieuDe: '📋 Xuất nhật ký sửa', macDinhTu: getTodayISO ? getTodayISO() : '' });
+    if (!chon) return;
+    let { tuNgay, denNgay } = chon;
     let rows = [];
     let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 400) {

@@ -44,11 +44,13 @@
         // mã biểu/ngày xuất/người xuất, tên file chuẩn, tự lưu vào BM-QC-03_TuanKiem2h (xem js/export-chuan.js)
         async function exportTab2Excel() {
             let dateMacDinh = document.getElementById('tab2Date').value || getTodayISO();
-            let tuNgay = prompt('Xuất BM-QC-03 (Tuần kiểm 2h) từ ngày (YYYY-MM-DD):', dateMacDinh);
-            if (!tuNgay) return;
-            let denNgay = prompt('...đến ngày (YYYY-MM-DD) — để trùng ngày trên nếu chỉ xuất 1 ngày:', dateMacDinh) || tuNgay;
-            if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
-            let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+            let chon = await mxHoiKhoangNgay({
+                tieuDe: '📑 Xuất BM-QC-03 (Tuần kiểm 2h)', macDinhTu: dateMacDinh, macDinhDen: dateMacDinh,
+                locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn', placeholder: 'Để trống nếu lấy tất cả' }]
+            });
+            if (!chon) return;
+            let { tuNgay, denNgay, locs } = chon;
+            let maKhuonLoc = (locs.maKhuon || '').toLowerCase();
 
             let rows = [];
             let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;

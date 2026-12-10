@@ -1179,11 +1179,14 @@ function dkDanhSachThongSo() {
 
 async function exportDieuKienEpExcel() {
     if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
-    let tuNgay = prompt('Xuất HT-Z-QR-08 (Điều kiện ép) từ ngày (YYYY-MM-DD):', dkXem.date || dkCaHienTai().date);
-    if (!tuNgay) return;
-    let denNgay = prompt('...đến ngày (YYYY-MM-DD):', tuNgay) || tuNgay;
-    if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
-    let locNhap = (prompt('Lọc theo mã khuôn / mã SP (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+    let macDinh = dkXem.date || dkCaHienTai().date;
+    let chon = await mxHoiKhoangNgay({
+        tieuDe: '📑 Xuất HT-Z-QR-08 (Điều kiện ép)', macDinhTu: macDinh, macDinhDen: macDinh,
+        locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn / mã SP', placeholder: 'Để trống nếu lấy tất cả' }]
+    });
+    if (!chon) return;
+    let { tuNgay, denNgay, locs } = chon;
+    let locNhap = (locs.maKhuon || '').toLowerCase();
 
     let thongSo = dkDanhSachThongSo();
     let rows = [];
