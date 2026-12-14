@@ -99,7 +99,11 @@ function inWrite(path, value) {
     if (value === '' || value === false) value = null;
     inSetLocal(path, value);
     if (typeof db !== 'undefined' && db && isConnected) {
-        db.ref(`${inBase()}/${path}`).set(value === undefined ? null : value).catch(err => {
+        db.ref(`${inBase()}/${path}`).set(value === undefined ? null : value).then(() => {
+            // Lưu xong 1 dòng OQC (SL kiểm/NG) → cache biểu đồ "Tỷ lệ NG theo ngày" của NGÀY ĐANG XEM đã cũ,
+            // phải xoá rồi vẽ lại, nếu không biểu đồ vẫn hiện số cũ (kể cả 0) cho tới khi F5 lại trang.
+            if (path.indexOf('oqc/rows/') === 0 && typeof inOqcBaoCacheCu === 'function') inOqcBaoCacheCu();
+        }).catch(err => {
             console.error('Lỗi ghi xưởng in:', err);
             inToast('⚠️ Không lưu được lên Firebase: ' + (err && err.message ? err.message : err), true);
         });
@@ -703,17 +707,8 @@ function inRenderOqc(s) {
         <button type="button" class="btn btn-sm btn-3d-primary px-3 ms-auto" data-act="addOqc">➕ Thêm lượt kiểm</button>
     </div>
     <div class="in-panel mb-2">
-        <div class="in-panel-h">📷 Tải ảnh báo cáo OQC viết tay → AI tự đọc &amp; điền sẵn</div>
-        <div class="d-flex flex-wrap align-items-center gap-2 mt-1 mb-1">
-            <label class="btn btn-sm btn-3d-primary m-0 px-3" style="cursor:pointer;" title="Chụp hoặc chọn 1-6 ảnh tờ &quot;BÁO CÁO KIỂM OQC HÀNG NGÀY&quot; viết tay; AI đọc và điền sẵn các dòng bên dưới để đối chiếu trước khi nhập">
-                📷 Chụp / chọn ảnh báo cáo
-                <input type="file" accept="image/*" multiple style="display:none;" onchange="inOqcAiChonAnh(this)">
-            </label>
-            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="if(typeof dkAiCaiDat==='function')dkAiCaiDat(); else alert('Chưa tải xong js/dk-mo-rong.js');" title="Cài khóa API cho AI đọc ảnh (dùng chung toàn hệ thống, cài 1 lần)">⚙️ Khóa AI</button>
-            <span class="small fw-bold" id="inOqcAiTrangThai"></span>
-        </div>
-        <div class="small opacity-75">AI chỉ điền sẵn để đối chiếu, KHÔNG tự lưu. Nhớ chọn đúng <b>Ngày + Ca</b> ở trên (khớp "Ngày kiểm" trên tờ giấy) trước khi bấm "Nhập vào OQC" bên dưới.</div>
-        ${(inOqcAiRows && inOqcAiRows.length) ? inOqcAiReviewHtml() : ''}
+        <div class="in-panel-h">📷 Ảnh báo cáo OQC viết tay (lưu tham khảo)</div>
+        ${inOqcAnhHtml(h)}
     </div>
     <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table" style="min-width:780px">
     <thead><tr><th>#</th><th>Giờ kiểm</th><th>Mã hàng kiểm tra</th><th>SL kiểm tra</th><th>SL NG</th><th>Tỷ lệ NG</th><th>Người kiểm</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
@@ -747,6 +742,14 @@ function inRenderOqc(s) {
 }
 let inOqcChartInst = null;
 let inOqcChartCacheByDate = {};   // date (YYYY-MM-DD) -> {kiem, ng} đã gộp cả ca ngày + ca đêm
+let _inOqcChartRefreshTimer = null;
+// Gọi mỗi khi 1 ô SL kiểm/NG của OQC vừa lưu xong lên Firebase (từ inWrite) — xoá cache ngày đang xem rồi
+// vẽ lại biểu đồ sau 1 khoảng ngắn (gộp nhiều lần gõ liên tiếp thành 1 lần vẽ, đỡ gọi Firebase liên tục).
+function inOqcBaoCacheCu() {
+    delete inOqcChartCacheByDate[inDate()];
+    clearTimeout(_inOqcChartRefreshTimer);
+    _inOqcChartRefreshTimer = setTimeout(() => { if (inSub === 'oqc' && typeof inOqcDrawChart === 'function') inOqcDrawChart(); }, 600);
+}
 let inOqcChartDays = (() => { let v = parseInt(localStorage.getItem('inOqcChartDays') || '14', 10); return [7, 14, 30, 60, 90].includes(v) ? v : 14; })();
 function inOqcSetChartDays(v) {
     v = parseInt(v, 10) || 14;
@@ -803,177 +806,100 @@ function inOqcDrawChart() {
     });
 }
 
-// ===================== OQC: TẢI ẢNH BÁO CÁO VIẾT TAY -> AI TỰ ĐỌC & ĐIỀN SẴN =====================
-// Dùng lại hạ tầng AI đọc ảnh chung của js/dk-mo-rong.js (dkAiCfg/dkAnhNen/dkAiGoi – khóa API Claude/Gemini
-// lưu ở Firebase system_config/ai_doc_anh, dùng chung toàn hệ thống QC). AI chỉ ĐIỀN SẴN vào 1 bảng tạm
-// (inOqcAiRows) để người dùng đối chiếu lại với tờ giấy gốc rồi mới bấm "Nhập vào OQC" – không tự lưu thẳng
-// lên Firebase, tránh sai số do AI đọc nhầm mà không ai kiểm lại.
-let inOqcAiRows = null;      // mảng dòng AI đọc được, CHƯA lưu Firebase: {gio, maHang, slKiem, ok, ng, ghiChu}
-let inOqcAiMeta = null;      // {ngayKiem, boPhan, nguoiKiem, ghiChuChung}
-
-// LƯU Ý: prompt này CHỈ yêu cầu AI chép lại nguyên văn từng ô (transcribe thuần tuý), KHÔNG yêu cầu
-// AI tự suy luận/áp quy tắc nghiệp vụ (lặp giờ, lặp ghi chú "nt", tách tên/mã, đổi "OK" -> 0...).
-// Các quy tắc đó được xử lý bằng code JS ở inOqcAiChonAnh bên dưới. Lý do: với ảnh OQC (1 bảng nhiều
-// dòng, chữ viết tay), yêu cầu AI vừa đọc vừa suy luận nghiệp vụ trong 1 lượt khiến model xử lý rất lâu
-// (có lúc treo không phản hồi), trong khi tính năng đọc màn hình máy (dkAiPrompt) không bị vì không yêu
-// cầu suy luận nghiệp vụ nhiều dòng như vậy. Tách bước giúp AI trả lời nhanh hơn nhiều.
-function inOqcAiPrompt() {
-    return `Bạn đọc ảnh chụp 1 tờ "BÁO CÁO KIỂM OQC HÀNG NGÀY" viết tay của xưởng in (in tampon), tiếng Việt. Tờ giấy có các ô "Ngày kiểm", "Bộ Phận", "Người kiểm", và 1 bảng gồm các cột: STT, Giờ kiểm, Tên sản phẩm / Mã SP, Số lượng kiểm, OK, NG, Ghi chú.
-
-CHỈ CHÉP LẠI NGUYÊN VĂN từng ô cho mỗi dòng trong bảng, KHÔNG suy luận, KHÔNG tự điền thay, KHÔNG bỏ qua dòng nào – ô nào bỏ trống trên giấy thì trả về chuỗi rỗng "":
-- "gio": nguyên văn ô Giờ kiểm của dòng đó (để "" nếu dòng đó không ghi giờ riêng).
-- "sp": nguyên văn CẢ ô "Tên sản phẩm / Mã SP" của dòng đó (giữ nguyên dấu "/" và mọi ký tự, kể cả hậu tố trong ngoặc như "(Tai)").
-- "sl_kiem": nguyên văn ô Số lượng kiểm (có thể là số hoặc chữ).
-- "ok": nguyên văn ô OK (có thể là số hoặc chữ như "OK"/"ok").
-- "ng": nguyên văn ô NG (có thể là số hoặc chữ).
-- "ghi_chu": nguyên văn ô Ghi chú (kể cả khi chỉ viết tắt "nt" hoặc dấu nháy ", cứ chép đúng như vậy, không tự suy luận lặp lại).
-
-Chỉ chép lại chữ/số ĐỌC RÕ RÀNG trên ảnh. Nếu không chắc chắn thì để trống ("") thay vì đoán.
-
-Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
-{"ngay_kiem": "<như viết trên giấy, vd DD/MM/YY>", "bo_phan": "<như trên giấy>", "nguoi_kiem": "<như trên giấy, hoặc rỗng nếu chữ ký không đọc được>", "rows": [{"gio": "...", "sp": "...", "sl_kiem": "...", "ok": "...", "ng": "...", "ghi_chu": "..."}], "ghi_chu_chung": "<ghi chú chung nếu có, hoặc rỗng>"}`;
-}
-
-// Chuẩn hóa ngày viết tay kiểu DD/MM/YY hoặc DD-MM-YYYY... về YYYY-MM-DD; trả '' nếu không nhận dạng được
-function inOqcNgayChuan(s) {
-    s = String(s || '').trim();
-    let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
-    if (!m) return '';
-    let [, d, mo, y] = m;
-    if (y.length === 2) y = (parseInt(y, 10) > 70 ? '19' : '20') + y;
-    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-
-async function inOqcAiChonAnh(input) {
-    let files = [...(input.files || [])].slice(0, 6);
-    input.value = '';
-    if (!files.length || !checkAuthOrAlert()) return;
-    if (typeof dkAiCfg === 'undefined' || !dkAiCfg || !dkAiCfg.key) {
-        alert('⚠️ Chưa cài khóa API cho AI đọc ảnh. Bấm "⚙️ Khóa AI" để cài (làm 1 lần, dùng chung toàn hệ thống).');
-        if (typeof dkAiCaiDat === 'function') dkAiCaiDat();
-        return;
-    }
-    let tt = document.getElementById('inOqcAiTrangThai');
-    let bao = (t, mau) => { if (tt) { tt.textContent = t; tt.style.color = mau || ''; } };
-    let t0 = Date.now(), dem = null;
+// ===================== OQC: ĐÍNH KÈM ẢNH BÁO CÁO VIẾT TAY (lưu Google Drive, KHÔNG qua AI) =====================
+// LỊCH SỬ: mục này trước đây dùng AI (Claude/Gemini, hạ tầng chung js/dk-mo-rong.js) để tự đọc số liệu từ
+// ảnh. Sau nhiều lần debug (2026-12-07) phát hiện khóa Gemini miễn phí của xưởng bị giới hạn lượt gọi/phút
+// ("quá tải" lặp lại ở mọi model Gemini kể cả model dự phòng), và Claude cần tài khoản trả phí riêng – theo
+// yêu cầu người dùng, BỎ HẲN bước AI đọc. Người dùng vẫn tự gõ tay số liệu vào bảng OQC như trước; mục này
+// chỉ còn tác dụng lưu lại ảnh chụp tờ báo cáo gốc lên Google Drive để đối chiếu sau này, y hệt cách nút
+// "📷 Chụp HMI" ở Tab 1 lưu ảnh (dùng chung compressImage() + webhook Google Apps Script 'upload_to_drive',
+// KHÔNG gọi AI, nên không bao giờ bị "quá tải"/treo như trước).
+// Xử lý 1 file ảnh (dùng chung cho cả 2 cách đưa ảnh vào: bấm chọn file HOẶC kéo-thả).
+async function inOqcAnhXuLy(file) {
+    if (!file || !checkAuthOrAlert()) return;
+    if (!file.type || !file.type.startsWith('image/')) { inToast('⚠️ Chỉ nhận file ảnh (JPG/PNG...).', true); return; }
+    let date = inDate(), ca = inShift();
     try {
-        bao(`⏳ Đang chuẩn bị ${files.length} ảnh...`);
-        let tinPhu = '';
-        if (typeof dkAiBaoTien !== 'undefined') dkAiBaoTien = t => { tinPhu = t; };
-        dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây` + (tinPhu ? ' · ' + tinPhu : '')), 1000);
-        let anh = await Promise.all(files.map(dkAnhNen));
-        let kq = await dkAiGoi(anh, inOqcAiPrompt());
-        clearInterval(dem);
-        let raw = kq.raw || {};
-        let rows = Array.isArray(raw.rows) ? raw.rows : [];
-        if (!rows.length) { bao('⚠️ AI không đọc được dòng nào từ ảnh. Thử chụp lại gần, rõ và đủ ánh sáng hơn.', '#f59e0b'); return; }
-        // Các quy tắc nghiệp vụ dưới đây TRƯỚC ĐÂY bắt AI tự suy luận trong lúc đọc ảnh (lặp giờ, lặp ghi
-        // chú "nt", tách tên/mã, đổi "OK" -> 0) – nay AI chỉ chép nguyên văn, code tự áp quy tắc để AI
-        // trả lời nhanh hơn (xem ghi chú tại inOqcAiPrompt).
-        let laChu0 = v => typeof v === 'string' && /^(ok|đạt|dat)$/i.test(v.trim());
-        let laLapLaiGhiChu = v => typeof v === 'string' && /^(nt|"+|″+)$/i.test(v.trim());
-        inOqcAiMeta = {
-            ngayKiem: inOqcNgayChuan(raw.ngay_kiem),
-            boPhan: String(raw.bo_phan || '').trim(),
-            nguoiKiem: String(raw.nguoi_kiem || '').trim(),
-            ghiChuChung: String(raw.ghi_chu_chung || '').trim()
-        };
-        let gioLienTruoc = '', ghiChuLienTruoc = '';
-        inOqcAiRows = rows.map(r => {
-            let gio = String(r.gio || '').trim();
-            if (gio) gioLienTruoc = gio; else gio = gioLienTruoc;
-            let sp = String(r.sp || '').trim();
-            let [ten, ma] = sp.includes('/') ? sp.split('/').map(s => s.trim()) : [sp, ''];
-            let ok = laChu0(r.ok) ? 0 : r.ok, ng = laChu0(r.ng) ? 0 : r.ng;
-            let ghiChu = String(r.ghi_chu || '').trim();
-            if (laLapLaiGhiChu(ghiChu)) ghiChu = ghiChuLienTruoc;
-            else if (ghiChu) ghiChuLienTruoc = ghiChu;
-            return {
-                gio,
-                maHang: [ten, ma].filter(Boolean).join(' / '),
-                slKiem: (r.sl_kiem === '' || r.sl_kiem == null) ? '' : r.sl_kiem,
-                ok: (ok === '' || ok == null) ? '' : ok,
-                ng: (ng === '' || ng == null) ? '' : ng,
-                ghiChu
-            };
-        });
-        let giay = Math.round((Date.now() - t0) / 1000);
-        bao(`✅ AI đã đọc ${inOqcAiRows.length} dòng sau ${giay} giây – đối chiếu lại với tờ giấy rồi bấm "Nhập vào OQC" bên dưới.`, '#10b981');
+        let dataUrl = await compressImage(file);
+        // Xem trước ngay lập tức (chưa chắc đã tải xong lên Drive) để người dùng thấy phản hồi tức thì.
+        window.inOqcAnhTamXem = window.inOqcAnhTamXem || {};
+        window.inOqcAnhTamXem[`${date}_${ca}`] = dataUrl;
         inScheduleRender();
-    } catch (e) {
-        clearInterval(dem);
-        console.warn('AI đọc ảnh OQC lỗi:', e);
-        bao('❌ AI đọc ảnh lỗi: ' + (e && e.message), '#ef4444');
-    }
-}
-
-function inOqcAiEdit(i, field, val) {
-    if (!inOqcAiRows || !inOqcAiRows[i]) return;
-    inOqcAiRows[i][field] = val;
-    inScheduleRender();
-}
-function inOqcAiXoaDong(i) {
-    if (!inOqcAiRows) return;
-    inOqcAiRows.splice(i, 1);
-    inScheduleRender();
-}
-function inOqcAiThemDong() {
-    if (!inOqcAiRows) inOqcAiRows = [];
-    inOqcAiRows.push({ gio: '', maHang: '', slKiem: '', ok: '', ng: '', ghiChu: '' });
-    inScheduleRender();
-}
-function inOqcAiHuy() {
-    inOqcAiRows = null; inOqcAiMeta = null;
-    inScheduleRender();
-}
-function inOqcAiXacNhan() {
-    if (!checkAuthOrAlert() || !inOqcAiRows || !inOqcAiRows.length) return;
-    let m = inOqcAiMeta || {};
-    if (m.ngayKiem && m.ngayKiem !== inDate()) {
-        if (!confirm(`⚠️ Ngày kiểm AI đọc được trên giấy (${m.ngayKiem}) khác với Ngày đang chọn ở trên (${inDate()}).\nVẫn nhập các dòng này vào ngày/ca đang chọn (${inDate()} – ${inShift() === 'NGAY' ? 'Ca Ngày' : 'Ca Đêm'})?`)) return;
-    }
-    let hdr = inData.oqc?.header || {};
-    if (!hdr.nguoiKiem && m.nguoiKiem) inWrite('oqc/header/nguoiKiem', m.nguoiKiem);
-    let n = 0;
-    inOqcAiRows.forEach(r => {
-        if (!String(r.maHang || '').trim() && !String(r.gio || '').trim() && inNum(r.slKiem) == null && inNum(r.ng) == null) return; // bỏ dòng rỗng hoàn toàn
-        let id = inId();
-        inWrite(`oqc/rows/${id}`, {
-            t: Date.now(), gio: r.gio || '', maHang: r.maHang || '',
-            slKiem: inNum(r.slKiem), slNg: inNum(r.ng), nguoiKiem: '', ghiChu: r.ghiChu || ''
+        if (!ZALO_WEBHOOK_URL || ZALO_WEBHOOK_URL.includes('URL_GOOGLE_APPS_SCRIPT')) {
+            inToast('⚠️ Chưa cấu hình nơi lưu ảnh (webhook Google Drive).', true);
+            return;
+        }
+        let fileName = `QC_OQC_${date}_${ca}.jpg`;
+        let r = await fetch(ZALO_WEBHOOK_URL, {
+            method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'upload_to_drive', folderId: GOOGLE_DRIVE_FOLDER_ID, fileName,
+                fileData: dataUrl.split(',')[1] || dataUrl, mimeType: 'image/jpeg', sendToZalo: false,
+                date, ca
+            })
         });
-        n++;
-    });
-    inOqcAiRows = null; inOqcAiMeta = null;
-    inToast(`✅ Đã nhập ${n} lượt kiểm OQC từ ảnh vào ${inDate()} – ${inShift() === 'NGAY' ? 'Ca Ngày' : 'Ca Đêm'}.`);
+        let resData = await r.json().catch(() => ({}));
+        if (resData && resData.fileUrl) {
+            inWrite('oqc/header/anhBaoCao', { driveUrl: resData.fileUrl, driveFile: fileName, at: new Date().toISOString() });
+            inToast('✅ Đã lưu ảnh báo cáo OQC vào Google Drive.');
+        } else {
+            inToast('⚠️ Không lưu được ảnh lên Drive – thử lại.', true);
+        }
+    } catch (e) {
+        inToast('⚠️ Lỗi xử lý ảnh: ' + (e && e.message), true);
+    }
+}
+async function inOqcAnhChonAnh(input) {
+    let file = input.files && input.files[0];
+    input.value = '';
+    await inOqcAnhXuLy(file);
+}
+// Kéo-thả ảnh: cho phép kéo file ảnh từ máy tính thả thẳng vào khung, không cần bấm chọn file.
+function inOqcAnhDragOver(ev) {
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'copy';
+    ev.currentTarget.style.borderColor = '#0d6efd';
+    ev.currentTarget.style.background = 'rgba(13,110,253,0.08)';
+}
+function inOqcAnhDragLeave(ev) {
+    ev.currentTarget.style.borderColor = '';
+    ev.currentTarget.style.background = '';
+}
+async function inOqcAnhDrop(ev) {
+    ev.preventDefault();
+    inOqcAnhDragLeave(ev);
+    let file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    await inOqcAnhXuLy(file);
+}
+function inOqcAnhXoa() {
+    if (!checkAuthOrAlert() || !confirm('Xóa ảnh báo cáo OQC đã lưu cho ca này?')) return;
+    inWrite('oqc/header/anhBaoCao', null);
+    let date = inDate(), ca = inShift();
+    if (window.inOqcAnhTamXem) delete window.inOqcAnhTamXem[`${date}_${ca}`];
     inScheduleRender();
 }
-
-function inOqcAiReviewHtml() {
-    let m = inOqcAiMeta || {};
-    let mism = inDate() && m.ngayKiem && inDate() !== m.ngayKiem;
-    let html = `<div class="in-note mt-2">🤖 AI đọc được: Ngày kiểm <b>${inEsc(m.ngayKiem || '(không đọc được)')}</b>${mism ? ` <span class="text-danger fw-bold">⚠️ khác với Ngày đang chọn ở trên (${inEsc(inDate())}) – kiểm tra lại!</span>` : ''} · Bộ phận <b>${inEsc(m.boPhan || '')}</b> · Người kiểm <b>${inEsc(m.nguoiKiem || '(không đọc được)')}</b>${m.ghiChuChung ? ` · Ghi chú: ${inEsc(m.ghiChuChung)}` : ''}</div>
-    <div class="table-responsive"><table class="table table-bordered align-middle text-center in-table mt-1" style="min-width:820px">
-    <thead><tr><th>Giờ kiểm</th><th>Mã hàng kiểm tra</th><th>SL kiểm tra</th><th>SL NG</th><th>Ghi chú</th><th></th></tr></thead><tbody>`;
-    inOqcAiRows.forEach((r, i) => {
-        let slNum = inNum(r.slKiem), okNum = inNum(r.ok), ngNum = inNum(r.ng);
-        let mismatch = (okNum != null && ngNum != null && slNum != null && Math.abs((okNum + ngNum) - slNum) > 0.001);
-        html += `<tr class="${mismatch ? 'in-row-bad' : ''}">
-            <td><input type="text" class="form-control form-control-sm in-w95" value="${inEsc(r.gio)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'gio',this.value)"></td>
-            <td><input type="text" class="form-control form-control-sm in-w160" value="${inEsc(r.maHang)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'maHang',this.value)"></td>
-            <td><input type="number" min="0" class="form-control form-control-sm in-w80" value="${inEsc(r.slKiem)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'slKiem',this.value)"></td>
-            <td><input type="number" min="0" class="form-control form-control-sm in-w80" value="${inEsc(r.ng)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'ng',this.value)">${mismatch ? `<div class="small text-danger fw-bold">AI đọc OK=${inEsc(r.ok)} – OK+NG≠SL?</div>` : ''}</td>
-            <td><input type="text" class="form-control form-control-sm in-w160" value="${inEsc(r.ghiChu)}" style="outline:2px solid #f59e0b;" onchange="inOqcAiEdit(${i},'ghiChu',this.value)"></td>
-            <td><button type="button" class="in-mini in-del" onclick="inOqcAiXoaDong(${i})" title="Bỏ dòng này">🗑</button></td>
-        </tr>`;
-    });
-    html += `</tbody></table></div>
-    <div class="d-flex gap-2 flex-wrap mt-1">
-        <button type="button" class="btn btn-sm btn-3d-emerald px-3" onclick="inOqcAiXacNhan()">✅ Nhập ${inOqcAiRows.length} dòng vào OQC (ca đang chọn)</button>
-        <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" onclick="inOqcAiThemDong()">➕ Thêm dòng (nếu AI bỏ sót)</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="inOqcAiHuy()">✖ Bỏ qua, không nhập</button>
+function inOqcAnhHtml(h) {
+    let anh = h.anhBaoCao;
+    let date = inDate(), ca = inShift();
+    let tam = window.inOqcAnhTamXem && window.inOqcAnhTamXem[`${date}_${ca}`];
+    let src = (anh && anh.driveUrl) ? getGoogleDriveThumbnailUrl(anh.driveUrl) : (tam || '');
+    let dropAttrs = `ondragover="inOqcAnhDragOver(event)" ondragleave="inOqcAnhDragLeave(event)" ondrop="inOqcAnhDrop(event)"`;
+    if (src) {
+        return `<div class="d-flex flex-wrap align-items-center gap-2 mt-1 p-2 rounded" style="border:2px dashed transparent; transition:border-color .15s,background .15s;" ${dropAttrs}>
+            <img src="${inEsc(src)}" class="rounded border shadow-sm" style="width:54px;height:54px;object-fit:cover;cursor:pointer;" onclick="window.open('${inEsc((anh && anh.driveUrl) || src)}','_blank')" title="Bấm xem ảnh gốc">
+            ${anh && anh.driveUrl ? `<a href="${inEsc(anh.driveUrl)}" target="_blank" class="btn btn-sm btn-outline-info rounded-pill px-2">🔍 Xem ảnh gốc</a>` : '<span class="small opacity-75">Đang tải lên Drive...</span>'}
+            <label class="btn btn-sm btn-outline-secondary rounded-pill m-0 px-2" style="cursor:pointer;">🔄 Thay ảnh khác<input type="file" accept="image/*" style="display:none;" onchange="inOqcAnhChonAnh(this)"></label>
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2" onclick="inOqcAnhXoa()">🗑️ Xóa ảnh</button>
+            <span class="small opacity-75 w-100">Hoặc kéo-thả ảnh khác thả vào vùng này để thay.</span>
+        </div>`;
+    }
+    return `<div class="d-flex flex-wrap align-items-center gap-2 mt-1 p-2 rounded" style="border:2px dashed #94a3b8; transition:border-color .15s,background .15s;" ${dropAttrs}>
+        <label class="btn btn-sm btn-3d-primary m-0 px-3" style="cursor:pointer;" title="Chụp hoặc chọn 1 ảnh tờ &quot;BÁO CÁO KIỂM OQC HÀNG NGÀY&quot; viết tay để lưu tham khảo (không tự đọc số liệu)">
+            📷 Chụp / chọn ảnh báo cáo
+            <input type="file" accept="image/*" style="display:none;" onchange="inOqcAnhChonAnh(this)">
+        </label>
+        <span class="small opacity-75">...hoặc kéo-thả ảnh từ máy tính thả vào đây. Chỉ lưu ảnh để đối chiếu sau này – bạn vẫn tự nhập số liệu vào bảng bên dưới như bình thường.</span>
     </div>`;
-    return html;
 }
 
 // ---------- P5 DỪNG MÁY ----------
