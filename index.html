@@ -15,6 +15,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <!-- PM ép nhựa (MES) đã chuyển sang Supabase từ 13/10/2026 -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
@@ -135,6 +136,12 @@
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab8ChiPhi" type="button"
                         onclick="cplKhoiDong()">
                         💰 TAB 8: CHI PHÍ CHẤT LƯỢNG
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab9OqcEp" type="button"
+                        onclick="oqcEpKhoiDong()">
+                        🔍 TAB 9: OQC HÀNG ÉP XUẤT (AQL)
                     </button>
                 </li>
             </ul>
@@ -652,6 +659,11 @@
                 <div class="tab-pane fade" id="tab8ChiPhi" role="tabpanel">
                     <div id="cplRoot"></div>
                 </div>
+
+                <!-- TAB 9: OQC HÀNG ÉP XUẤT (KIỂM THEO AQL, QUÉT TEM) -->
+                <div class="tab-pane fade" id="tab9OqcEp" role="tabpanel">
+                    <div id="oqcEpRoot"></div>
+                </div>
             </div>
         </div>
     </div>
@@ -1014,7 +1026,7 @@
     <script src="js/state.js?v=20261113c"></script>
     <script src="js/theme.js?v=20261113c"></script>
     <script src="js/utils.js?v=20261125a"></script>
-    <script src="js/export-chuan.js?v=20261210c"></script>
+    <script src="js/export-chuan.js?v=20261214b"></script>
     <script src="js/auth.js?v=20261210a"></script>
     <script src="js/firebase-service.js?v=20261113c"></script>
     <script src="js/mes-sync.js?v=20261116a"></script>
@@ -1032,6 +1044,7 @@
     <script src="js/chi-phi-chat-luong.js?v=20261205a"></script>
     <script src="js/phan-quyen.js?v=20261125a"></script>
     <script src="js/kiem-dau-lo.js?v=20261210b"></script>
+    <script src="js/oqc-ep.js?v=20261214b"></script>
     <script src="js/export-service.js?v=20261210b"></script>
     <script src="js/app.js?v=20261113c"></script>
 </body>
