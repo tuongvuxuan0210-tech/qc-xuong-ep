@@ -554,11 +554,9 @@ function oqcEpToast(msg, bad) {
 }
 
 // ===================== 8. XUẤT EXCEL — LƯU VÀO HỒ SƠ ĐIỆN TỬ (cùng cơ chế các biểu Mattel khác) =====================
-async function oqcEpXuatExcel() {
-    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
-    let chon = await mxHoiKhoangNgay({ tieuDe: '📑 Xuất Excel OQC Ép (lưu vào hồ sơ điện tử)', macDinhTu: getTodayISO() });
-    if (!chon) return;
-    let { tuNgay, denNgay } = chon;
+// Tách riêng phần LẤY DỮ LIỆU (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo" (js/xuat-bao-cao.js)
+// gọi lại được với khoảng ngày tự chọn ở đó. oqcEpXuatExcel() dưới vẫn giữ nguyên hành vi cũ (hỏi qua modal).
+async function oqcEpLayDuLieuXuat(tuNgay, denNgay) {
     let dates = getDatesInRange(tuNgay, denNgay);
     let rows = [];
     for (let d of dates) {
@@ -586,7 +584,6 @@ async function oqcEpXuatExcel() {
             });
         } catch (e) { console.warn('Không đọc được OQC ép ngày ' + d, e); }
     }
-    if (!rows.length) { alert('Không có dữ liệu để xuất trong khoảng ngày đã chọn!'); return; }
     let columns = [
         { key: 'ngay', label: 'Ngày', wch: 12 }, { key: 'maHang', label: 'Mã hàng', wch: 20 },
         { key: 'soLuong', label: 'Tổng SL', wch: 10 }, { key: 'soTui', label: 'Số túi/bao gộp', wch: 12 },
@@ -598,5 +595,14 @@ async function oqcEpXuatExcel() {
         { key: 'ketQuaLan', label: 'Kết quả lần', wch: 12 }, { key: 'ghiChu', label: 'Ghi chú lỗi', wch: 28 },
         { key: 'nguoiKt', label: 'Người KT ký', wch: 16 }, { key: 'oqcKy', label: 'OQC ký', wch: 16 }, { key: 'ketQuaCuoi', label: 'Kết quả cuối', wch: 16 }
     ];
-    await mxDongGoiExcel({ maBieu: 'HT-Z-WI-03', sheetName: 'OQC_AQL', columns, rows, tuNgay, denNgay });
+    return { columns, rows };
+}
+async function oqcEpXuatExcel() {
+    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
+    let chon = await mxHoiKhoangNgay({ tieuDe: '📑 Xuất Excel OQC Ép (lưu vào hồ sơ điện tử)', macDinhTu: getTodayISO() });
+    if (!chon) return;
+    let { tuNgay, denNgay } = chon;
+    let data = await oqcEpLayDuLieuXuat(tuNgay, denNgay);
+    if (!data.rows.length) { alert('Không có dữ liệu để xuất trong khoảng ngày đã chọn!'); return; }
+    await mxDongGoiExcel(Object.assign({ maBieu: 'HT-Z-WI-03', sheetName: 'OQC_AQL', tuNgay, denNgay }, data));
 }

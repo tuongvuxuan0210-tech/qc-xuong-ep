@@ -340,11 +340,9 @@ function mxHoiKhoangNgay(cfg) {
 }
 
 // ===================== 8. XUẤT NHẬT KÝ SỬA (dùng chung mọi biểu ghi vào qc_nhatky_suadoi_v1) =====================
-async function nkXuatExcel() {
-    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
-    let chon = await mxHoiKhoangNgay({ tieuDe: '📋 Xuất nhật ký sửa', macDinhTu: getTodayISO ? getTodayISO() : '' });
-    if (!chon) return;
-    let { tuNgay, denNgay } = chon;
+// Tách riêng phần LẤY DỮ LIỆU (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo" (js/xuat-bao-cao.js)
+// gọi lại được với khoảng ngày do người dùng tự chọn ở đó — nkXuatExcel() dưới vẫn giữ nguyên hành vi cũ (hỏi qua modal).
+async function nkLayDuLieuXuat(tuNgay, denNgay) {
     let rows = [];
     let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 400) {
@@ -360,14 +358,148 @@ async function nkXuatExcel() {
         } catch (e) { console.warn('Lỗi đọc nhật ký ngày', ngay, e); }
         d.setDate(d.getDate() + 1); dem++;
     }
-    if (!rows.length) { alert('Không có nhật ký sửa nào trong khoảng ngày đã chọn.'); return; }
-    await mxDongGoiExcel({
-        maBieu: 'NHATKY', sheetName: 'NhatKySuaDoi',
-        columns: [
-            { key: 'Ngay', label: 'Ngày', wch: 12 }, { key: 'MaBieu', label: 'Mã biểu', wch: 12 }, { key: 'Khoa', label: 'Mục / Khóa', wch: 22 },
-            { key: 'Truong', label: 'Trường sửa', wch: 14 }, { key: 'GiaTriCu', label: 'Giá trị cũ', wch: 16 }, { key: 'GiaTriMoi', label: 'Giá trị mới', wch: 16 },
-            { key: 'NguoiSua', label: 'Người sửa', wch: 16 }, { key: 'Email', label: 'Tài khoản', wch: 22 }, { key: 'LyDo', label: 'Lý do', wch: 36 }, { key: 'ThoiGian', label: 'Thời gian', wch: 20 }
-        ],
-        rows, tuNgay, denNgay
+    let columns = [
+        { key: 'Ngay', label: 'Ngày', wch: 12 }, { key: 'MaBieu', label: 'Mã biểu', wch: 12 }, { key: 'Khoa', label: 'Mục / Khóa', wch: 22 },
+        { key: 'Truong', label: 'Trường sửa', wch: 14 }, { key: 'GiaTriCu', label: 'Giá trị cũ', wch: 16 }, { key: 'GiaTriMoi', label: 'Giá trị mới', wch: 16 },
+        { key: 'NguoiSua', label: 'Người sửa', wch: 16 }, { key: 'Email', label: 'Tài khoản', wch: 22 }, { key: 'LyDo', label: 'Lý do', wch: 36 }, { key: 'ThoiGian', label: 'Thời gian', wch: 20 }
+    ];
+    return { columns, rows };
+}
+async function nkXuatExcel() {
+    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
+    let chon = await mxHoiKhoangNgay({ tieuDe: '📋 Xuất nhật ký sửa', macDinhTu: getTodayISO ? getTodayISO() : '' });
+    if (!chon) return;
+    let { tuNgay, denNgay } = chon;
+    let data = await nkLayDuLieuXuat(tuNgay, denNgay);
+    if (!data.rows.length) { alert('Không có nhật ký sửa nào trong khoảng ngày đã chọn.'); return; }
+    await mxDongGoiExcel(Object.assign({ maBieu: 'NHATKY', sheetName: 'NhatKySuaDoi', tuNgay, denNgay }, data));
+}
+
+// ===================== 9. XUẤT PDF (cùng bố cục tiêu đề song ngữ + mã biểu/ngày xuất/người xuất như Excel) =====================
+// Dùng jsPDF + jspdf-autotable (tự host trong js/vendor/, xem index.html) + font Roboto gộp sẵn dấu tiếng Việt
+// (js/vendor-pdf-font.js — font mặc định của jsPDF KHÔNG có dấu tiếng Việt). Dòng tiêu đề tiếng Trung (nếu biểu có,
+// xem MX_PDF_CN_IMG) được chèn bằng ảnH PNG dựng sẵn, không vẽ chữ, để khỏi phải nhúng cả bộ font CJK rất nặng.
+// cfg: CÙNG DẠNG với mxDongGoiExcel ở trên — 1 sheet {maBieu,sheetName,columns,rows,tuNgay,denNgay,ghiChuThem}
+// hoặc nhiều sheet {maBieu,tuNgay,denNgay,sheets:[{sheetName,columns,rows,ghiChuThem},...]}.
+function mxNapFontPdf(doc) {
+    if (typeof MX_PDF_FONT_REGULAR_B64 === 'undefined') return false;
+    doc.addFileToVFS('RobotoVI-Regular.ttf', MX_PDF_FONT_REGULAR_B64);
+    doc.addFont('RobotoVI-Regular.ttf', 'RobotoVI', 'normal');
+    doc.addFileToVFS('RobotoVI-Bold.ttf', MX_PDF_FONT_BOLD_B64);
+    doc.addFont('RobotoVI-Bold.ttf', 'RobotoVI', 'bold');
+    doc.setFont('RobotoVI', 'normal');
+    return true;
+}
+async function mxDongGoiPdf(cfg) {
+    if (typeof window.jspdf === 'undefined') { alert('⚠️ Chưa tải được thư viện PDF (jsPDF). Kiểm tra lại index.html / mạng rồi tải lại trang.'); return null; }
+    let { maBieu, tuNgay, denNgay } = cfg;
+    let danhSachSheet = cfg.sheets && cfg.sheets.length
+        ? cfg.sheets
+        : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem }];
+    danhSachSheet = danhSachSheet.filter(s => s.rows && s.rows.length);
+    if (!danhSachSheet.length) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
+    let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
+    let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay).replace(/\.xlsx$/, '.pdf');
+
+    let { jsPDF } = window.jspdf;
+    let doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    let coFontVi = mxNapFontPdf(doc);
+    let fontTen = coFontVi ? 'RobotoVI' : 'helvetica';
+    let pageW = doc.internal.pageSize.getWidth();
+    let coAnhCn = typeof MX_PDF_CN_IMG !== 'undefined';
+
+    function veAnhGiua(key, y, cao) {
+        if (!coAnhCn || !MX_PDF_CN_IMG[key]) return y;
+        let ti = MX_PDF_CN_IMG_RATIO[key] || 4, rong = cao * ti;
+        try { doc.addImage(MX_PDF_CN_IMG[key], 'PNG', pageW / 2 - rong / 2, y, rong, cao); } catch (e) { console.warn('Không chèn được ảnh tiêu đề Trung:', e); }
+        return y + cao + 1.3;
+    }
+    function veTieuDe(ghiChuPhu) {
+        let y = 13;
+        doc.setFont(fontTen, 'bold'); doc.setFontSize(12);
+        doc.text(MX_CONG_TY.vi, pageW / 2, y, { align: 'center' }); y += 3;
+        y = veAnhGiua('congty', y, 3.4);
+        doc.setFont(fontTen, 'bold'); doc.setFontSize(10.5);
+        doc.text(td.vi, pageW / 2, y, { align: 'center' }); y += 3;
+        y = veAnhGiua(maBieu, y, 3);
+        if (ghiChuPhu) { doc.setFont(fontTen, 'normal'); doc.setFontSize(8.5); doc.text(ghiChuPhu, pageW / 2, y, { align: 'center' }); y += 3.6; }
+        doc.setFont(fontTen, 'normal'); doc.setFontSize(7.8);
+        doc.text(`Mã biểu: ${maBieu}    Ngày xuất: ${getTodayISO ? getTodayISO() : ''}    Người xuất: ${mxNguoiXuat()}    Khoảng ngày: ${tuNgay || ''} → ${denNgay || tuNgay || ''}`,
+            pageW / 2, y, { align: 'center' });
+        return y + 3.5;
+    }
+
+    danhSachSheet.forEach((sheetConf, idx) => {
+        if (idx > 0) doc.addPage();
+        let ghiChuPhu = danhSachSheet.length > 1 ? `Phần ${idx + 1}: ${sheetConf.sheetName}${sheetConf.ghiChuThem ? ' — ' + sheetConf.ghiChuThem : ''}` : (sheetConf.ghiChuThem || '');
+        let startY = veTieuDe(ghiChuPhu);
+        doc.autoTable({
+            startY,
+            styles: { font: fontTen, fontSize: 7.3, cellPadding: 1.1, overflow: 'linebreak', lineColor: [210, 214, 220], lineWidth: 0.1 },
+            headStyles: { font: fontTen, fontStyle: 'bold', fillColor: [3, 105, 161], textColor: 255 },
+            alternateRowStyles: { fillColor: [244, 247, 250] },
+            head: [sheetConf.columns.map(c => c.label)],
+            body: sheetConf.rows.map(r => sheetConf.columns.map(c => (r[c.key] !== undefined && r[c.key] !== null) ? String(r[c.key]) : '')),
+            margin: { top: 15, left: 7, right: 7, bottom: 10 },
+            didDrawPage: function (data) {
+                if (data.pageNumber > 1) {
+                    doc.setFont(fontTen, 'bold'); doc.setFontSize(8);
+                    doc.text(`${MX_CONG_TY.vi} – ${maBieu} (trang ${data.pageNumber})`, pageW / 2, 9, { align: 'center' });
+                }
+            }
+        });
     });
+
+    let blob = doc.output('blob');
+    let ketQua = await mxLuuVaoThuMuc(maBieu, tenFile, blob, cfg.extraSegments);
+    if (ketQua.daLuuVaoThuMuc) alert(`✅ Đã xuất "${tenFile}"\nĐã tự lưu vào: ${ketQua.duongDan}`);
+    else alert(`✅ Đã xuất "${tenFile}" (tải về thư mục Downloads).\n${ketQua.goiY || ''}`);
+    return ketQua;
+}
+
+// ===================== 10. XEM TRƯỚC (hiện đúng bảng/tiêu đề sẽ xuất, không lưu file gì cả) =====================
+function mxXemTruoc(cfg) {
+    let { maBieu, tuNgay, denNgay } = cfg;
+    let danhSachSheet = cfg.sheets && cfg.sheets.length
+        ? cfg.sheets
+        : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem }];
+    danhSachSheet = danhSachSheet.filter(s => s.rows && s.rows.length);
+    if (!danhSachSheet.length) { alert('Không có dữ liệu để xem trước trong khoảng đã chọn!'); return; }
+    let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
+    let id = 'mxXemTruocModal';
+    let el = document.getElementById(id);
+    if (!el) {
+        let div = document.createElement('div');
+        div.innerHTML = `<div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content qc-modal-content rounded-4">
+              <div class="modal-header py-2" style="background: linear-gradient(90deg, #0284c7, #0369a1);">
+                <h6 class="modal-title fw-bold m-0 text-white" id="${id}Title">Xem trước</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body p-3" id="${id}Body"></div>
+            </div>
+          </div>
+        </div>`;
+        el = div.firstElementChild;
+        document.body.appendChild(el);
+    }
+    document.getElementById(id + 'Title').textContent = `👁️ Xem trước — ${maBieu}`;
+    let html = danhSachSheet.map(s => `
+        <div class="text-center mb-2">
+            <div class="fw-bold">${escapeHtml(MX_CONG_TY.vi)}${MX_CONG_TY.cn ? ' / ' + escapeHtml(MX_CONG_TY.cn) : ''}</div>
+            <div class="fw-bold" style="font-size:1.05em;">${escapeHtml(td.vi)}${td.cn ? ' / ' + escapeHtml(td.cn) : ''}</div>
+            <div class="small text-muted">Mã biểu: ${escapeHtml(maBieu)} · Ngày xuất: ${escapeHtml(getTodayISO ? getTodayISO() : '')} · Người xuất: ${escapeHtml(mxNguoiXuat())} · Khoảng ngày: ${escapeHtml(tuNgay || '')} → ${escapeHtml(denNgay || tuNgay || '')}</div>
+            ${danhSachSheet.length > 1 ? `<div class="small fw-bold mt-1">Phần: ${escapeHtml(s.sheetName)}</div>` : ''}
+            ${s.ghiChuThem ? `<div class="small text-muted fst-italic">${escapeHtml(s.ghiChuThem)}</div>` : ''}
+        </div>
+        <div class="table-responsive mb-4" style="max-height:360px;">
+        <table class="table table-bordered table-sm">
+            <thead><tr>${s.columns.map(c => `<th class="text-nowrap">${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+            <tbody>${s.rows.slice(0, 200).map(r => `<tr>${s.columns.map(c => `<td>${escapeHtml((r[c.key] !== undefined && r[c.key] !== null) ? String(r[c.key]) : '')}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>
+        ${s.rows.length > 200 ? `<div class="small text-muted">… và ${s.rows.length - 200} dòng nữa (chỉ xem trước 200 dòng đầu — file Excel/PDF xuất ra vẫn có đủ toàn bộ).</div>` : ''}
+        </div>`).join('<hr>');
+    document.getElementById(id + 'Body').innerHTML = html;
+    bootstrap.Modal.getOrCreateInstance(el).show();
 }

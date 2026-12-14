@@ -574,20 +574,30 @@ async function rvXoa(idx) {
 }
 
 // ===================== XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-05, xem js/export-chuan.js) =====================
-async function rvXuatExcel() {
-    if (!rvLastList.length) { alert('Không có dữ liệu lỗi trả về để xuất!'); return; }
-    let { from, to } = rvRange();
-    let maHangLoc = (prompt('Lọc theo mã hàng (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
-    let loLoc = (prompt('Lọc theo Order / Lot (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
-    let danhSach = rvLastList.filter(it => {
+// Tách riêng phần LẤY DỮ LIỆU (tự tải Firebase cho khoảng ngày được truyền vào, không phụ thuộc rvLastList — tức
+// không cần Tab 5 đang mở đúng khoảng ngày đó từ trước) để Tab "Xuất báo cáo" (js/xuat-bao-cao.js) gọi lại được
+// với khoảng ngày tự chọn ở đó. rvXuatExcel() dưới vẫn giữ nguyên hành vi cũ (lấy khoảng ngày từ ô Tab 5).
+async function rvLayDuLieuXuat(tuNgay, denNgay, maHangLocRaw, loLocRaw) {
+    let maHangLoc = (maHangLocRaw || '').toLowerCase();
+    let loLoc = (loLocRaw || '').toLowerCase();
+    let dates = getDatesInRange(tuNgay, denNgay);
+    if (isConnected && db) {
+        await Promise.all([
+            ...dates.filter(d => !traVeStore[d]).map(d => db.ref(`${RV_PATH}/${d}`).once('value').then(s => { traVeStore[d] = s.val() || {}; }).catch(() => { traVeStore[d] = {}; })),
+            ...dates.filter(d => !tab3ActionNotesStore[d]).map(d => db.ref(`qc_tab3_actions_v1/${d}`).once('value').then(s => tab3ActionNotesStore[d] = s.val() || {})),
+            qcEnsureDefectMemory()
+        ]);
+    }
+    let all = [];
+    dates.forEach(d => all.push(...rvThuThapTheoNgay(d)));
+    let pool = (typeof qcPoolHienTai === 'function') ? qcPoolHienTai() : {};
+    all.forEach(it => { pool[qcMemoryId(it.date, it.key)] = qcTaoBanGhiBoNho(it); });
+    let danhSach = all.filter(it => {
         let r = it.rec;
         if (maHangLoc && !String(r.maHang || '').toLowerCase().includes(maHangLoc)) return false;
         if (loLoc && !String(r.order || '').toLowerCase().includes(loLoc)) return false;
         return true;
     });
-    if (!danhSach.length) { alert('Không có dòng nào khớp bộ lọc mã hàng / lô!'); return; }
-    let pool = qcPoolHienTai();
-    rvLastList.forEach(it => { pool[qcMemoryId(it.date, it.key)] = qcTaoBanGhiBoNho(it); });
     let rows = danhSach.map((it, i) => {
         let r = it.rec, ds = it.doiSach || {}, pt = qcPhanTichLapLai(it, pool);
         return {
@@ -606,24 +616,30 @@ async function rvXuatExcel() {
             LinkAnh: rvDsAnh(r).map(([, a]) => a.url).filter(Boolean).join(' \n')
         };
     });
-    await mxDongGoiExcel({
-        maBieu: 'BM-QC-05', sheetName: 'LoiTraVe',
-        columns: [
-            { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayNhan', label: 'Ngày nhận', wch: 11 }, { key: 'Nguon', label: 'Nguồn', wch: 14 },
-            { key: 'BenTra', label: 'Bên trả / Khách hàng', wch: 20 }, { key: 'NguoiBao', label: 'Người báo', wch: 14 },
-            { key: 'MaHang', label: 'Mã hàng', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 20 }, { key: 'Order', label: 'Order / Lot', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
-            { key: 'May', label: 'Máy', wch: 10 }, { key: 'Xuong', label: 'Xưởng', wch: 10 }, { key: 'CaSX', label: 'Ca SX', wch: 9 }, { key: 'NgaySX', label: 'Ngày SX', wch: 11 },
-            { key: 'SLLo', label: 'SL lô', wch: 9 }, { key: 'SLTra', label: 'SL trả về', wch: 9 }, { key: 'TyLe', label: 'Tỷ lệ %', wch: 9 },
-            { key: 'LoaiLoi', label: 'Loại lỗi', wch: 16 }, { key: 'MoTa', label: 'Mô tả', wch: 34 },
-            { key: 'XuLy', label: 'Xử lý hàng', wch: 20 }, { key: 'SLDatSauXL', label: 'SL đạt sau XL', wch: 12 }, { key: 'SLHuy', label: 'SL hủy', wch: 9 }, { key: 'TTHang', label: 'Trạng thái hàng', wch: 16 }, { key: 'GhiChuXL', label: 'Ghi chú XL', wch: 26 },
-            { key: 'NguoiKiemLai', label: 'Người kiểm tra lại', wch: 16 }, { key: 'NgayKiemLai', label: 'Ngày kiểm tra lại', wch: 14 }, { key: 'SLKiemLai', label: 'SL kiểm tra lại', wch: 12 }, { key: 'KetQuaKiemLai', label: 'Kết quả kiểm tra lại', wch: 18 }, { key: 'GhiChuKiemLai', label: 'Ghi chú kiểm tra lại', wch: 26 },
-            { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 28 },
-            { key: 'M_ConNguoi', label: '4M - Con người', wch: 24 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 24 }, { key: 'M_VatTu', label: '4M - Vật tư', wch: 24 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 24 },
-            { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 18 }, { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 11 },
-            { key: 'TrangThaiDoiSach', label: 'Trạng thái đối sách', wch: 20 }, { key: 'LinkAnh', label: 'Link ảnh', wch: 30 }
-        ],
-        rows, tuNgay: from, denNgay: to
-    });
+    let columns = [
+        { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayNhan', label: 'Ngày nhận', wch: 11 }, { key: 'Nguon', label: 'Nguồn', wch: 14 },
+        { key: 'BenTra', label: 'Bên trả / Khách hàng', wch: 20 }, { key: 'NguoiBao', label: 'Người báo', wch: 14 },
+        { key: 'MaHang', label: 'Mã hàng', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 20 }, { key: 'Order', label: 'Order / Lot', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+        { key: 'May', label: 'Máy', wch: 10 }, { key: 'Xuong', label: 'Xưởng', wch: 10 }, { key: 'CaSX', label: 'Ca SX', wch: 9 }, { key: 'NgaySX', label: 'Ngày SX', wch: 11 },
+        { key: 'SLLo', label: 'SL lô', wch: 9 }, { key: 'SLTra', label: 'SL trả về', wch: 9 }, { key: 'TyLe', label: 'Tỷ lệ %', wch: 9 },
+        { key: 'LoaiLoi', label: 'Loại lỗi', wch: 16 }, { key: 'MoTa', label: 'Mô tả', wch: 34 },
+        { key: 'XuLy', label: 'Xử lý hàng', wch: 20 }, { key: 'SLDatSauXL', label: 'SL đạt sau XL', wch: 12 }, { key: 'SLHuy', label: 'SL hủy', wch: 9 }, { key: 'TTHang', label: 'Trạng thái hàng', wch: 16 }, { key: 'GhiChuXL', label: 'Ghi chú XL', wch: 26 },
+        { key: 'NguoiKiemLai', label: 'Người kiểm tra lại', wch: 16 }, { key: 'NgayKiemLai', label: 'Ngày kiểm tra lại', wch: 14 }, { key: 'SLKiemLai', label: 'SL kiểm tra lại', wch: 12 }, { key: 'KetQuaKiemLai', label: 'Kết quả kiểm tra lại', wch: 18 }, { key: 'GhiChuKiemLai', label: 'Ghi chú kiểm tra lại', wch: 26 },
+        { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 28 },
+        { key: 'M_ConNguoi', label: '4M - Con người', wch: 24 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 24 }, { key: 'M_VatTu', label: '4M - Vật tư', wch: 24 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 24 },
+        { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 18 }, { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 11 },
+        { key: 'TrangThaiDoiSach', label: 'Trạng thái đối sách', wch: 20 }, { key: 'LinkAnh', label: 'Link ảnh', wch: 30 }
+    ];
+    return { columns, rows };
+}
+async function rvXuatExcel() {
+    if (!rvLastList.length) { alert('Không có dữ liệu lỗi trả về để xuất!'); return; }
+    let { from, to } = rvRange();
+    let maHangLoc = (prompt('Lọc theo mã hàng (để trống nếu lấy tất cả):', '') || '').trim();
+    let loLoc = (prompt('Lọc theo Order / Lot (để trống nếu lấy tất cả):', '') || '').trim();
+    let data = await rvLayDuLieuXuat(from, to, maHangLoc, loLoc);
+    if (!data.rows.length) { alert('Không có dòng nào khớp bộ lọc mã hàng / lô!'); return; }
+    await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-05', sheetName: 'LoiTraVe', tuNgay: from, denNgay: to }, data));
 }
 
 function rvToast(msg, bad) {

@@ -1187,17 +1187,10 @@ function dkDanhSachThongSo() {
     return out;
 }
 
-async function exportDieuKienEpExcel() {
-    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
-    let macDinh = dkXem.date || dkCaHienTai().date;
-    let chon = await mxHoiKhoangNgay({
-        tieuDe: '📑 Xuất HT-Z-QR-08 (Điều kiện ép)', macDinhTu: macDinh, macDinhDen: macDinh,
-        locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn / mã SP', placeholder: 'Để trống nếu lấy tất cả' }]
-    });
-    if (!chon) return;
-    let { tuNgay, denNgay, locs } = chon;
-    let locNhap = (locs.maKhuon || '').toLowerCase();
-
+// Tách riêng phần LẤY DỮ LIỆU của HT-Z-QR-08 (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo"
+// (js/xuat-bao-cao.js) gọi lại được với khoảng ngày tự chọn ở đó. exportDieuKienEpExcel() dưới vẫn hỏi qua modal như cũ.
+async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
+    let locNhap = (locNhapRaw || '').toLowerCase();
     let thongSo = dkDanhSachThongSo();
     let rows = [];
     let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
@@ -1238,8 +1231,7 @@ async function exportDieuKienEpExcel() {
         { key: 'Email', label: 'Tài khoản', wch: 20 }, { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
     ]);
     let tsCols = thongSo.map(p => ({ key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten}${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 11 }));
-    await mxDongGoiExcel({
-        maBieu: 'HT-Z-QR-08', tuNgay, denNgay,
+    return {
         sheets: [
             { sheetName: 'TongHop', columns: tomTatCols, rows },
             {
@@ -1247,5 +1239,17 @@ async function exportDieuKienEpExcel() {
                 ghiChuThem: 'Các cột từ "NH:" trở đi là chi tiết thông số máy ép theo từng nhóm (xem nhãn cột để biết nhóm + đơn vị). Sheet "Tổng hợp" là bản tóm tắt dùng để xem/đối chiếu nhanh.'
             }
         ]
+    };
+}
+async function exportDieuKienEpExcel() {
+    if (!isConnected || !db) { alert('⚠️ Không kết nối được Firebase.'); return; }
+    let macDinh = dkXem.date || dkCaHienTai().date;
+    let chon = await mxHoiKhoangNgay({
+        tieuDe: '📑 Xuất HT-Z-QR-08 (Điều kiện ép)', macDinhTu: macDinh, macDinhDen: macDinh,
+        locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn / mã SP', placeholder: 'Để trống nếu lấy tất cả' }]
     });
+    if (!chon) return;
+    let { tuNgay, denNgay, locs } = chon;
+    let data = await dkLayDuLieuXuat(tuNgay, denNgay, locs.maKhuon);
+    await mxDongGoiExcel(Object.assign({ maBieu: 'HT-Z-QR-08', tuNgay, denNgay }, data));
 }

@@ -40,18 +40,11 @@
         }
 
 
-        // Xuất hồ sơ BM-QC-03 chuẩn Mattel: hỏi khoảng ngày + lọc mã khuôn, tiêu đề song ngữ,
-        // mã biểu/ngày xuất/người xuất, tên file chuẩn, tự lưu vào BM-QC-03_TuanKiem2h (xem js/export-chuan.js)
-        async function exportTab2Excel() {
-            let dateMacDinh = document.getElementById('tab2Date').value || getTodayISO();
-            let chon = await mxHoiKhoangNgay({
-                tieuDe: '📑 Xuất BM-QC-03 (Tuần kiểm 2h)', macDinhTu: dateMacDinh, macDinhDen: dateMacDinh,
-                locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn', placeholder: 'Để trống nếu lấy tất cả' }]
-            });
-            if (!chon) return;
-            let { tuNgay, denNgay, locs } = chon;
-            let maKhuonLoc = (locs.maKhuon || '').toLowerCase();
-
+        // Tách riêng phần LẤY DỮ LIỆU của BM-QC-03 (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo"
+        // (js/xuat-bao-cao.js) gọi lại được với khoảng ngày tự chọn ở đó. exportTab2Excel() dưới vẫn giữ nguyên
+        // hành vi cũ (hỏi qua modal mxHoiKhoangNgay, lấy mặc định từ ngày đang xem ở Tab 2).
+        async function tab2LayDuLieuXuat(tuNgay, denNgay, maKhuonLocRaw) {
+            let maKhuonLoc = (maKhuonLocRaw || '').toLowerCase();
             let rows = [];
             let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
             while (d <= end && dem < 93) {
@@ -84,17 +77,27 @@
                 }
                 d.setDate(d.getDate() + 1); dem++;
             }
-            await mxDongGoiExcel({
-                maBieu: 'BM-QC-03', sheetName: 'TuanKiem2h',
-                columns: [
-                    { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'PhanXuong', label: 'Phân xưởng', wch: 10 }, { key: 'May', label: 'Máy', wch: 10 },
-                    { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'KhungGio', label: 'Khung giờ', wch: 16 }, { key: 'QC', label: 'QC ca', wch: 14 },
-                    { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 },
-                    { key: 'KichThuoc', label: 'Kích thước', wch: 10 }, { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'SLKiem', label: 'SL kiểm', wch: 9 },
-                    { key: 'SLLoi', label: 'SL lỗi', wch: 9 }, { key: 'SLDat', label: 'SL đạt', wch: 9 }, { key: 'DanhGia', label: 'Đánh giá', wch: 9 }, { key: 'GhiChu', label: 'Ghi chú', wch: 28 }
-                ],
-                rows, tuNgay, denNgay
+            let columns = [
+                { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'PhanXuong', label: 'Phân xưởng', wch: 10 }, { key: 'May', label: 'Máy', wch: 10 },
+                { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'KhungGio', label: 'Khung giờ', wch: 16 }, { key: 'QC', label: 'QC ca', wch: 14 },
+                { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 },
+                { key: 'KichThuoc', label: 'Kích thước', wch: 10 }, { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'SLKiem', label: 'SL kiểm', wch: 9 },
+                { key: 'SLLoi', label: 'SL lỗi', wch: 9 }, { key: 'SLDat', label: 'SL đạt', wch: 9 }, { key: 'DanhGia', label: 'Đánh giá', wch: 9 }, { key: 'GhiChu', label: 'Ghi chú', wch: 28 }
+            ];
+            return { columns, rows };
+        }
+        // Xuất hồ sơ BM-QC-03 chuẩn Mattel: hỏi khoảng ngày + lọc mã khuôn, tiêu đề song ngữ,
+        // mã biểu/ngày xuất/người xuất, tên file chuẩn, tự lưu vào BM-QC-03_TuanKiem2h (xem js/export-chuan.js)
+        async function exportTab2Excel() {
+            let dateMacDinh = document.getElementById('tab2Date').value || getTodayISO();
+            let chon = await mxHoiKhoangNgay({
+                tieuDe: '📑 Xuất BM-QC-03 (Tuần kiểm 2h)', macDinhTu: dateMacDinh, macDinhDen: dateMacDinh,
+                locs: [{ id: 'maKhuon', label: 'Lọc mã khuôn', placeholder: 'Để trống nếu lấy tất cả' }]
             });
+            if (!chon) return;
+            let { tuNgay, denNgay, locs } = chon;
+            let data = await tab2LayDuLieuXuat(tuNgay, denNgay, locs.maKhuon);
+            await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-03', sheetName: 'TuanKiem2h', tuNgay, denNgay }, data));
         }
 
 

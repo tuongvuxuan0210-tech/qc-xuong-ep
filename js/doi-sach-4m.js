@@ -599,13 +599,28 @@ function qcLuuPhieuDoiSach() {
 }
 
 // ===================== 6. XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-05, xem js/export-chuan.js) =====================
-async function qcXuatExcelDoiSach() {
-    let fromDate = document.getElementById('tab3FromDate').value || getTodayISO(), toDate = document.getElementById('tab3ToDate').value || getTodayISO();
-    if (!tab3LastDisplayList.length) { alert('Không có dữ liệu lỗi để xuất!'); return; }
-    let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim().toLowerCase();
+// Tách riêng phần LẤY DỮ LIỆU (không phụ thuộc tab3LastDisplayList — tức không cần Tab 3 đang mở đúng khoảng ngày đó
+// từ trước, tự tải Firebase cho khoảng ngày được truyền vào) để Tab "Xuất báo cáo" (js/xuat-bao-cao.js) gọi lại được
+// với khoảng ngày tự chọn ở đó. qcXuatExcelDoiSach() dưới vẫn giữ nguyên hành vi cũ (lấy khoảng ngày từ ô Tab 3).
+async function tab3LayDuLieuXuat(tuNgay, denNgay, maKhuonLocRaw) {
+    let maKhuonLoc = (maKhuonLocRaw || '').toLowerCase();
+    let dates = getDatesInRange(tuNgay, denNgay);
+    if (isConnected && db) {
+        let promises = [];
+        dates.forEach(d => {
+            if (!tab1Store[d]) promises.push(db.ref(`qc_tab1_store_v1/${d}`).once('value').then(s => tab1Store[d] = s.val() || {}));
+            if (!tab2Store[d]) promises.push(db.ref(`qc_tab2_store_v1/${d}`).once('value').then(s => tab2Store[d] = s.val() || {}));
+            if (!tab3ActionNotesStore[d]) promises.push(db.ref(`qc_tab3_actions_v1/${d}`).once('value').then(s => tab3ActionNotesStore[d] = s.val() || {}));
+        });
+        promises.push(qcEnsureDefectMemory());
+        if (typeof rvLoadDates === 'function') promises.push(rvLoadDates(dates));
+        if (typeof faiLoadDates === 'function') promises.push(faiLoadDates(dates));
+        await Promise.all(promises);
+    }
+    let allDefects = [];
+    dates.forEach(date => allDefects.push(...qcThuThapLoiTheoNgay(date)));
     let pool = qcPoolHienTai();
-    let danhSach = maKhuonLoc ? tab3LastDisplayList.filter(it => String(it.moldId || '').toLowerCase().includes(maKhuonLoc)) : tab3LastDisplayList;
-    if (!danhSach.length) { alert('Không có dòng nào khớp mã khuôn đã lọc!'); return; }
+    let danhSach = maKhuonLoc ? allDefects.filter(it => String(it.moldId || '').toLowerCase().includes(maKhuonLoc)) : allDefects;
     let rows = danhSach.map((it, i) => {
         let pt = qcPhanTichLapLai(it, pool);
         let ds = it.doiSach || {};
@@ -623,17 +638,22 @@ async function qcXuatExcelDoiSach() {
             TrangThai: it.doiSach ? (ds.trangThai || '') : (it.savedAction ? 'Ghi chú cũ: ' + it.savedAction : 'Chưa lập đối sách')
         };
     });
-    await mxDongGoiExcel({
-        maBieu: 'BM-QC-05', sheetName: 'DoiSach4M',
-        columns: [
-            { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayPhatSinh', label: 'Ngày phát sinh', wch: 12 }, { key: 'NguonLoi', label: 'Nguồn lỗi', wch: 16 },
-            { key: 'May', label: 'Máy', wch: 12 }, { key: 'CaGio', label: 'Ca / Giờ', wch: 12 }, { key: 'QC', label: 'QC ghi nhận', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
-            { key: 'HangMuc', label: 'Hạng mục / Loại lỗi', wch: 20 }, { key: 'SLLoi', label: 'SL mẫu lỗi', wch: 10 }, { key: 'MoTa', label: 'Mô tả lỗi', wch: 36 },
-            { key: 'LoaiLoiChuan', label: 'Loại lỗi chuẩn', wch: 16 }, { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'TungXayRa', label: 'Đã từng xảy ra ở', wch: 36 },
-            { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 30 }, { key: 'M_ConNguoi', label: '4M - Con người', wch: 26 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 26 },
-            { key: 'M_VatTu', label: '4M - Vật tư', wch: 26 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 26 }, { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 20 },
-            { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 12 }, { key: 'TrangThai', label: 'Trạng thái', wch: 20 }
-        ],
-        rows, tuNgay: fromDate, denNgay: toDate
-    });
+    let columns = [
+        { key: 'STT', label: 'STT', wch: 6 }, { key: 'NgayPhatSinh', label: 'Ngày phát sinh', wch: 12 }, { key: 'NguonLoi', label: 'Nguồn lỗi', wch: 16 },
+        { key: 'May', label: 'Máy', wch: 12 }, { key: 'CaGio', label: 'Ca / Giờ', wch: 12 }, { key: 'QC', label: 'QC ghi nhận', wch: 14 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 },
+        { key: 'HangMuc', label: 'Hạng mục / Loại lỗi', wch: 20 }, { key: 'SLLoi', label: 'SL mẫu lỗi', wch: 10 }, { key: 'MoTa', label: 'Mô tả lỗi', wch: 36 },
+        { key: 'LoaiLoiChuan', label: 'Loại lỗi chuẩn', wch: 16 }, { key: 'LanDau', label: 'Lần đầu / Lặp lại', wch: 16 }, { key: 'TungXayRa', label: 'Đã từng xảy ra ở', wch: 36 },
+        { key: 'NguyenNhanGoc', label: 'Nguyên nhân gốc', wch: 30 }, { key: 'M_ConNguoi', label: '4M - Con người', wch: 26 }, { key: 'M_ThietBi', label: '4M - Thiết bị', wch: 26 },
+        { key: 'M_VatTu', label: '4M - Vật tư', wch: 26 }, { key: 'M_ThaoTac', label: '4M - Thao tác', wch: 26 }, { key: 'DanhGiaLapLai', label: 'Đánh giá lặp lại', wch: 20 },
+        { key: 'PhuTrach', label: 'Người phụ trách', wch: 16 }, { key: 'Han', label: 'Hạn', wch: 12 }, { key: 'TrangThai', label: 'Trạng thái', wch: 20 }
+    ];
+    return { columns, rows };
+}
+async function qcXuatExcelDoiSach() {
+    let fromDate = document.getElementById('tab3FromDate').value || getTodayISO(), toDate = document.getElementById('tab3ToDate').value || getTodayISO();
+    if (!tab3LastDisplayList.length) { alert('Không có dữ liệu lỗi để xuất!'); return; }
+    let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim();
+    let data = await tab3LayDuLieuXuat(fromDate, toDate, maKhuonLoc);
+    if (!data.rows.length) { alert('Không có dòng nào khớp mã khuôn đã lọc!'); return; }
+    await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-05', sheetName: 'DoiSach4M', tuNgay: fromDate, denNgay: toDate }, data));
 }

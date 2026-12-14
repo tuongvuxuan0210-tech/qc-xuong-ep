@@ -1012,19 +1012,11 @@ ${dongThem.join('')}
 }
 
 // ===================== 11. XUẤT EXCEL (hồ sơ chuẩn Mattel — BM-QC-02, xem js/export-chuan.js) =====================
-async function faiXuatExcel() {
-    if (typeof XLSX === 'undefined') { alert('Chưa tải được thư viện Excel.'); return; }
-    let chon = await mxHoiKhoangNgay({
-        tieuDe: '📑 Xuất BM-QC-02 (Kiện đầu)', macDinhTu: faiXem.date, macDinhDen: faiXem.date,
-        locs: [
-            { id: 'maHang', label: 'Lọc mã hàng / tên SP', placeholder: 'Để trống nếu lấy tất cả' },
-            { id: 'lo', label: 'Lọc mã đơn / lô', placeholder: 'Để trống nếu lấy tất cả' }
-        ]
-    });
-    if (!chon) return;
-    let { tuNgay: tu, denNgay: toi, locs } = chon;
-    let maHangLoc = (locs.maHang || '').toLowerCase();
-    let loLoc = (locs.lo || '').toLowerCase();
+// Tách riêng phần LẤY DỮ LIỆU (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo" (js/xuat-bao-cao.js)
+// gọi lại được với khoảng ngày tự chọn ở đó. faiXuatExcel() dưới vẫn giữ nguyên hành vi cũ (hỏi qua modal).
+async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
+    let maHangLoc = (maHangLocRaw || '').toLowerCase();
+    let loLoc = (loLocRaw || '').toLowerCase();
     let rows = [];
     let d = new Date(tu + 'T00:00:00'), end = new Date(toi + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {
@@ -1048,16 +1040,35 @@ async function faiXuatExcel() {
             });
         d.setDate(d.getDate() + 1); dem++;
     }
-    await mxDongGoiExcel({
-        maBieu: 'BM-QC-02', sheetName: 'KienDau',
-        columns: [
-            { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'SoPhieu', label: 'Số phiếu', wch: 12 }, { key: 'May', label: 'Máy', wch: 12 },
-            { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 22 }, { key: 'KhachHang', label: 'Khách hàng', wch: 16 }, { key: 'MaDon', label: 'Mã đơn', wch: 14 },
-            { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 },
-            { key: 'Loai', label: 'Loại', wch: 14 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'KichThuoc', label: 'Kích thước', wch: 10 },
-            { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
-            { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
-        ],
-        rows, tuNgay: tu, denNgay: toi
+    let columns = [
+        { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'SoPhieu', label: 'Số phiếu', wch: 12 }, { key: 'May', label: 'Máy', wch: 12 },
+        { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 22 }, { key: 'KhachHang', label: 'Khách hàng', wch: 16 }, { key: 'MaDon', label: 'Mã đơn', wch: 14 },
+        { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 },
+        { key: 'Loai', label: 'Loại', wch: 14 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'KichThuoc', label: 'Kích thước', wch: 10 },
+        { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
+        { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+    ];
+    return { columns, rows };
+}
+async function faiXuatExcel() {
+    if (typeof XLSX === 'undefined') { alert('Chưa tải được thư viện Excel.'); return; }
+    let chon = await mxHoiKhoangNgay({
+        tieuDe: '📑 Xuất BM-QC-02 (Kiện đầu)', macDinhTu: faiXem.date, macDinhDen: faiXem.date,
+        locs: [
+            { id: 'maHang', label: 'Lọc mã hàng / tên SP', placeholder: 'Để trống nếu lấy tất cả' },
+            { id: 'lo', label: 'Lọc mã đơn / lô', placeholder: 'Để trống nếu lấy tất cả' }
+        ]
     });
+    if (!chon) return;
+    let { tuNgay: tu, denNgay: toi, locs } = chon;
+    let data = await faiLayDuLieuXuat(tu, toi, locs.maHang, locs.lo);
+    await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-02', sheetName: 'KienDau', tuNgay: tu, denNgay: toi }, data));
+}
+// Tải dữ liệu FAI của nhiều ngày vào faiStore nếu chưa có (đọc 1 lần, không bind listener) — dùng cho
+// Tab "Xuất báo cáo" và các chỗ cần gộp dữ liệu nhiều ngày độc lập với khung nhìn hiện tại của Tab 7.
+function faiLoadDates(dates) {
+    if (!isConnected || !db) return Promise.resolve();
+    return Promise.all((dates || []).filter(d => !faiStore[d]).map(d =>
+        db.ref(`${FAI_PATH}/${d}`).once('value').then(s => { faiStore[d] = s.val() || {}; }).catch(() => { faiStore[d] = {}; })
+    ));
 }
