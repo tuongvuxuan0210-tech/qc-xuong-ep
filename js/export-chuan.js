@@ -11,8 +11,11 @@
  * LƯU Ý: các câu tiêu đề tiếng Trung trong MX_TIEU_DE/MX_CONG_TY ĐÃ được cập
  * nhật theo đúng chữ trên form giấy gốc HT-Z-QR-08 (ảnh chụp biểu giấy công
  * ty cung cấp ngày 2026-12-10) cho riêng biểu đó; các mã biểu khác (BM-QC-02/
- * 03/05, NHẬT KÝ, SAO LƯU) vẫn là bản dịch của Claude, CHƯA đối chiếu với form
- * giấy gốc — nhờ người phụ trách xác nhận lại trước khi dùng chính thức.
+ * 03/05, NHẬT KÝ, SAO LƯU, HT-Z-WI-03) vẫn là bản dịch của Claude, CHƯA đối
+ * chiếu với form giấy gốc — nhờ người phụ trách xác nhận lại trước khi dùng
+ * chính thức. Riêng HT-Z-WI-03 không phải mã biểu Mattel chính thức — chỉ là
+ * mã nội bộ đặt theo tên file tiêu chuẩn AQL công ty cung cấp, dùng để có 1
+ * thư mục/tiêu đề riêng cho báo cáo OQC ép xuất trong hồ sơ điện tử.
  * Sửa trực tiếp trong object MX_TIEU_DE / MX_CONG_TY bên dưới nếu cần.
  */
 
@@ -24,7 +27,8 @@ const MX_THU_MUC = {
     'BM-QC-03': 'BM-QC-03_TuanKiem2h',
     'BM-QC-05': 'BM-QC-05_4M',
     'NHATKY': 'NhatKy_SuaDoi',
-    'SAOLUU': 'SaoLuu_HangThang'
+    'SAOLUU': 'SaoLuu_HangThang',
+    'HT-Z-WI-03': 'HT-Z-WI-03_OQC_AQL'
 };
 // Dòng đầu tiên trên mọi file xuất — tên xưởng/công ty song ngữ, lấy theo đúng
 // chữ trên form giấy gốc HT-Z-QR-08 (dùng chung cho mọi biểu vì cùng 1 xưởng)
@@ -35,7 +39,8 @@ const MX_TIEU_DE = {
     'BM-QC-03': { vi: 'PHIẾU KIỂM TRA SẢN PHẨM ĐỊNH KỲ (2 GIỜ / LẦN)', cn: '定期巡检记录表（每2小时）' },
     'BM-QC-05': { vi: 'BÁO CÁO PHÂN TÍCH LỖI 4M (ĐỐI SÁCH)', cn: '4M不良分析报告' },
     'NHATKY': { vi: 'NHẬT KÝ SỬA ĐỔI DỮ LIỆU', cn: '数据修改日志' },
-    'SAOLUU': { vi: 'SAO LƯU DỮ LIỆU HÀNG THÁNG', cn: '月度数据备份' }
+    'SAOLUU': { vi: 'SAO LƯU DỮ LIỆU HÀNG THÁNG', cn: '月度数据备份' },
+    'HT-Z-WI-03': { vi: 'PHIẾU KIỂM OQC HÀNG ÉP XUẤT THEO AQL', cn: '' }
 };
 
 // ===================== 2. GHI NHỚ QUYỀN THƯ MỤC (IndexedDB) =====================
@@ -182,6 +187,33 @@ function mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay) {
     return ws;
 }
 
+// Đọc lại file ĐÃ CÓ SẴN trong đúng thư mục (nếu có quyền + file tồn tại) để GỘP sheet thay vì ghi đè mất.
+// Cần thiết vì vài mã biểu (vd BM-QC-05) được xuất từ NHIỀU tab khác nhau (Tab 3 + Tab 5) nhưng CÙNG 1 tên file —
+// nếu không đọc lại, tab xuất sau sẽ xoá mất sheet tab xuất trước đã lưu (lỗi đã gặp thực tế ngày 2026-12-10).
+async function mxDocFileHienCo(maBieuOrSpecial, tenFile, extraSegments) {
+    if (!mxCoHoTroFS()) return null;   // không đọc được file đã tải về Downloads trước đó -> bỏ qua, chỉ ghi sheet mới
+    try {
+        let handle = await mxLayTayThuMucDaLuu();
+        if (!handle) return null;
+        let quyen = await handle.queryPermission({ mode: 'readwrite' });
+        if (quyen !== 'granted') quyen = await handle.requestPermission({ mode: 'readwrite' });
+        if (quyen !== 'granted') return null;
+        let segments = [MX_THU_MUC[maBieuOrSpecial] || maBieuOrSpecial].concat(extraSegments || []);
+        let dirHandle = handle;
+        for (let seg of segments) dirHandle = await dirHandle.getDirectoryHandle(seg, { create: true });
+        let fileHandle;
+        try { fileHandle = await dirHandle.getFileHandle(tenFile, { create: false }); }
+        catch (e) { return null; } // chưa có file từ trước -> không có gì để gộp
+        let file = await fileHandle.getFile();
+        let buf = await file.arrayBuffer();
+        if (!buf.byteLength) return null;
+        return XLSX.read(buf, { type: 'array' });
+    } catch (e) {
+        console.warn('Không đọc được file cũ để gộp sheet (sẽ chỉ ghi sheet mới, có thể mất sheet cũ):', e);
+        return null;
+    }
+}
+
 async function mxDongGoiExcel(cfg) {
     if (typeof XLSX === 'undefined') { alert('⚠️ Chưa tải được thư viện Excel.'); return null; }
     let { maBieu, tuNgay, denNgay } = cfg;
@@ -191,8 +223,17 @@ async function mxDongGoiExcel(cfg) {
     let coDuLieu = danhSachSheet.some(s => s.rows && s.rows.length);
     if (!coDuLieu) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
     let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
+    let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay);
 
+    let wbCu = await mxDocFileHienCo(maBieu, tenFile, cfg.extraSegments);
+    let tenSheetMoi = new Set(danhSachSheet.map(s => s.sheetName || maBieu));
     let wb = XLSX.utils.book_new();
+    if (wbCu) {
+        (wbCu.SheetNames || []).forEach(ten => {
+            if (tenSheetMoi.has(ten)) return; // sheet này sắp được ghi đè bằng dữ liệu mới bên dưới -> bỏ qua bản cũ
+            XLSX.utils.book_append_sheet(wb, wbCu.Sheets[ten], ten);
+        });
+    }
     danhSachSheet.forEach(sheetConf => {
         if (!sheetConf.rows || !sheetConf.rows.length) return; // bỏ qua sheet rỗng, không chèn sheet trống vào file
         let ws = mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay);
@@ -200,8 +241,7 @@ async function mxDongGoiExcel(cfg) {
     });
     let arrayBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     let blob = new Blob([arrayBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay);
-    let ketQua = await mxLuuVaoThuMuc(maBieu, tenFile, blob);
+    let ketQua = await mxLuuVaoThuMuc(maBieu, tenFile, blob, cfg.extraSegments);
     if (ketQua.daLuuVaoThuMuc) {
         alert(`✅ Đã xuất "${tenFile}"\nĐã tự lưu vào: ${ketQua.duongDan}`);
     } else {

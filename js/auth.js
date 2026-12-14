@@ -135,5 +135,6 @@
             if (typeof rvStop === 'function') rvStop();
             if (typeof dkStop === 'function') dkStop(); if (typeof faiStop === 'function') faiStop();
             if (typeof cplStop === 'function') cplStop();
+            if (typeof oqcEpStop === 'function') oqcEpStop();
             isRealtimeBound = false;
         }
