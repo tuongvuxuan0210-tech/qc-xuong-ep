@@ -22,11 +22,16 @@
  * Mattel khác (js/export-chuan.js: tiêu đề song ngữ + mã biểu/ngày xuất/người xuất + tự lưu vào
  * D:\audit mattel\HoSoDienTu_HTZ\HT-Z-WI-03_OQC_AQL\) — xem oqcEpXuatExcel() bên dưới.
  *
+ * Khi nhập kết quả lần kiểm, QC chụp/chọn được ảnh lỗi (nút "📷 Chụp / chọn ảnh lỗi" trong form
+ * kiểm) — dùng chung compressImage() (js/image-service.js) để nén ảnh rồi tải lên Google Drive
+ * qua webhook Apps Script sẵn có (giống Tab 7 FAI/Tab 5 Trả về), lưu link vào lanKiem[lan].anh.
+ * Lịch sử các lần kiểm hiện nút xem ảnh (🖼️) qua previewDefectImage() dùng chung.
+ *
  * Dữ liệu Firebase: qc_oqc_ep_v1/{ngày}/{id} = {
  *   tems: [ {raw,maHang,soLuong,lot,order,ca,may}, ... ]  (mọi tem/túi đã quét gộp vào lô này),
  *   raw, maHang, soLuong (= tổng số lượng tất cả tems), lot, order, ca, may, xuong,
  *   aql: { ma, nBase, cri:{n,ac,re}, maj:{n,ac,re}, min:{n,ac,re}, nLayMau, kiem100 },
- *   lanKiem: { 1: {ngCri,ngMaj,ngMin, ghiChu, nguoiKt, oqcKy, dat, at}, 2:{...}, 3:{...} },
+ *   lanKiem: { 1: {ngCri,ngMaj,ngMin, ghiChu, nguoiKt, oqcKy, dat, anh:[{file,url}], at}, 2:{...}, 3:{...} },
  *   lanHienTai, trangThai: 'dang_kiem' | 'dat' | 'khong_dat_bao_qa',
  *   nguoiTao, at, updatedAt
  * }
@@ -151,7 +156,7 @@ function oqcEpKhoiDong() {
 function oqcEpStop() {
     if (oqcEpListenerRef) { try { oqcEpListenerRef.off(); } catch (e) {} }
     oqcEpListenerRef = null; oqcEpListenerRange = '';
-    oqcEpStore = {}; oqcEpDangGom = null;
+    oqcEpStore = {}; oqcEpDangGom = null; oqcEpAnhTam = [];
 }
 function oqcEpDungKhung() {
     let root = document.getElementById('oqcEpRoot');
@@ -382,9 +387,11 @@ function oqcEpBatDauKiem() {
 }
 
 // ===================== 6. MODAL KIỂM (NHẬP KẾT QUẢ TỪNG LẦN) =====================
+let oqcEpAnhTam = []; // ảnh lỗi đang chụp/chọn cho lần kiểm hiện tại, chưa lưu — [{data(base64)}]
 function oqcEpMoXem(date, id) {
     let r = oqcEpBanGhi(date, id);
     if (!r) { alert('⚠️ Không tìm thấy phiếu (có thể vừa bị xoá, hoặc chưa nạp xong dữ liệu — thử lại sau vài giây).'); return; }
+    oqcEpAnhTam = [];
     let el = dkTaoModal('oqcEpKiemModal', `🔍 OQC – ${escapeHtml(r.maHang)} (SL ${escapeHtml(String(r.soLuong))})`, '',
         `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>`, true);
     oqcEpVeKiemModal(date, id);
@@ -397,13 +404,17 @@ function oqcEpVeKiemModal(date, id) {
     let aql = r.aql || {};
     let lichSuHtml = Object.keys(r.lanKiem || {}).sort().map(lan => {
         let l = r.lanKiem[lan] || {};
+        let anhHtml = (l.anh || []).map((a, i) => a.url
+            ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 me-1 mb-1" onclick="previewDefectImage('${escapeHtml(a.url)}','Ảnh lỗi OQC – lần ${escapeHtml(lan)}')">🖼️${i + 1}</button>`
+            : `<span class="badge bg-secondary me-1 mb-1" title="Ảnh đang chờ tải lên Drive">🖼️${i + 1} ⏳</span>`).join('');
         return `<tr>
             <td>${escapeHtml(lan)}</td><td>${l.ngCri || 0}</td><td>${l.ngMaj || 0}</td><td>${l.ngMin || 0}</td>
             <td>${l.dat ? '<span class="badge bg-success">Đạt</span>' : '<span class="badge bg-danger">Không đạt</span>'}</td>
             <td class="small text-start">${escapeHtml(l.ghiChu || '')}</td>
             <td class="small">${escapeHtml(l.nguoiKt || '')}</td><td class="small">${escapeHtml(l.oqcKy || '')}</td>
+            <td class="small text-nowrap">${anhHtml || '<span class="opacity-50">—</span>'}</td>
         </tr>`;
-    }).join('') || '<tr><td colspan="8" class="opacity-75">Chưa có lần kiểm nào.</td></tr>';
+    }).join('') || '<tr><td colspan="9" class="opacity-75">Chưa có lần kiểm nào.</td></tr>';
     let dsTuiHtml = (r.tems || []).map(t => `${escapeHtml(t.maHang || '?')} (${escapeHtml(String(t.soLuong || '?'))})`).join('; ');
 
     let formHtml;
@@ -418,6 +429,12 @@ function oqcEpVeKiemModal(date, id) {
             <div class="col-12"><label class="form-label small mb-1">Ghi chú lỗi NG</label><input type="text" class="form-control form-control-sm" id="oqcEpGhiChu" placeholder="Mô tả lỗi nếu có..."></div>
             <div class="col-6"><label class="form-label small mb-1">Người KT ký</label><input type="text" class="form-control form-control-sm" id="oqcEpNguoiKt" value="${escapeHtml((typeof currentUser !== 'undefined' && currentUser && currentUser.email) || '')}"></div>
             <div class="col-6"><label class="form-label small mb-1">OQC ký</label><input type="text" class="form-control form-control-sm" id="oqcEpOqcKy"></div>
+            <div class="col-12">
+                <label class="form-label small mb-1">Ảnh lỗi (nếu NG)</label><br>
+                <label class="btn btn-sm btn-outline-danger rounded-pill px-3 mb-1">📷 Chụp / chọn ảnh lỗi
+                    <input type="file" accept="image/*" capture="environment" multiple style="display:none;" onchange="oqcEpChonAnh(this)"></label>
+                <div id="oqcEpAnhBox" class="d-flex flex-wrap gap-2 mt-1"></div>
+            </div>
         </div>
         <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-3 mt-2" onclick="oqcEpLuuLanKiem('${date}','${id}')">✅ Lưu kết quả lần ${r.lanHienTai || 1}</button>`;
     } else if (r.trangThai === 'khong_dat_bao_qa') {
@@ -439,12 +456,53 @@ function oqcEpVeKiemModal(date, id) {
         </div>
         <div class="table-responsive">
         <table class="table table-bordered table-sm text-center align-middle mb-0">
-            <thead><tr><th>Lần</th><th>NG CRI</th><th>NG MAJ</th><th>NG MIN</th><th>Kết quả</th><th>Ghi chú</th><th>Người KT</th><th>OQC ký</th></tr></thead>
+            <thead><tr><th>Lần</th><th>NG CRI</th><th>NG MAJ</th><th>NG MIN</th><th>Kết quả</th><th>Ghi chú</th><th>Người KT</th><th>OQC ký</th><th>Ảnh</th></tr></thead>
             <tbody>${lichSuHtml}</tbody>
         </table></div>
         ${formHtml}`;
+    if (r.trangThai === 'dang_kiem') oqcEpVeAnh();
 }
-function oqcEpLuuLanKiem(date, id) {
+// Ảnh lỗi đang chọn cho lần kiểm hiện tại (chưa lưu) — nén ảnh bằng compressImage() dùng chung (js/image-service.js)
+async function oqcEpChonAnh(input) {
+    let files = [...(input.files || [])].slice(0, 6);
+    input.value = '';
+    for (let f of files) {
+        try { oqcEpAnhTam.push({ data: await compressImage(f) }); } catch (e) { alert('⚠️ Không đọc được ảnh: ' + e.message); }
+    }
+    oqcEpVeAnh();
+}
+function oqcEpXoaAnhTam(i) { oqcEpAnhTam.splice(i, 1); oqcEpVeAnh(); }
+function oqcEpVeAnh() {
+    let box = document.getElementById('oqcEpAnhBox');
+    if (!box) return;
+    box.innerHTML = oqcEpAnhTam.map((a, i) => `<span class="position-relative d-inline-flex flex-column align-items-center">
+        <img src="${a.data}" style="width:56px;height:56px;object-fit:cover;cursor:pointer;" class="rounded border border-danger" onclick="previewDefectImage(this.src,'Ảnh lỗi OQC – chưa lưu')">
+        <button type="button" class="btn btn-sm btn-danger py-0 px-1 position-absolute top-0 start-100 translate-middle" style="font-size:9px;" onclick="oqcEpXoaAnhTam(${i})">×</button>
+    </span>`).join('') || '<span class="small opacity-75">Chưa có ảnh.</span>';
+}
+// Tải ảnh lỗi đang chờ lên Google Drive qua webhook Apps Script dùng chung (giống Tab 7 FAI) — trả về [{file,url}]
+async function oqcEpTaiAnhLen(r, date, id, lan) {
+    let out = [];
+    for (let i = 0; i < oqcEpAnhTam.length; i++) {
+        let a = oqcEpAnhTam[i];
+        let fileName = `QC_OQCEP_${String(r.maHang || 'HANG').replace(/[^\w-]+/g, '_')}_${date}_${id}_L${lan}_${Date.now()}_${i + 1}.jpg`;
+        let item = { file: fileName, url: '' };
+        if (typeof ZALO_WEBHOOK_URL !== 'undefined' && ZALO_WEBHOOK_URL && !ZALO_WEBHOOK_URL.includes('URL_GOOGLE_APPS_SCRIPT')) {
+            try {
+                let res = await fetch(ZALO_WEBHOOK_URL, {
+                    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'upload_to_drive', folderId: GOOGLE_DRIVE_FOLDER_ID, fileName,
+                        fileData: a.data.split(',')[1] || a.data, mimeType: 'image/jpeg', sendToZalo: false,
+                        date, machine: r.may || '', moldId: r.maHang || '' })
+                }).then(x => x.json());
+                if (res && res.fileUrl) item.url = res.fileUrl;
+            } catch (e) { console.warn('Không tải được ảnh lỗi OQC lên Drive:', e); }
+        }
+        out.push(item);
+    }
+    return out;
+}
+async function oqcEpLuuLanKiem(date, id) {
     let r = oqcEpBanGhi(date, id);
     if (!r || !checkAuthOrAlert()) return;
     let ngCri = parseInt(document.getElementById('oqcEpNgCri').value) || 0;
@@ -456,8 +514,10 @@ function oqcEpLuuLanKiem(date, id) {
     if (!nguoiKt) { alert('⚠️ Phải nhập Người KT ký.'); return; }
     let kl = oqcEpKetLuan(r.aql, ngCri, ngMaj, ngMin);
     let lan = r.lanHienTai || 1;
+    if (oqcEpAnhTam.length) oqcEpToast('⏳ Đang tải ảnh lỗi lên Google Drive...');
+    let anhLoi = await oqcEpTaiAnhLen(r, date, id, lan);
     let updates = {};
-    updates[`lanKiem/${lan}`] = { ngCri, ngMaj, ngMin, ghiChu, nguoiKt, oqcKy, dat: kl.dat, at: Date.now() };
+    updates[`lanKiem/${lan}`] = { ngCri, ngMaj, ngMin, ghiChu, nguoiKt, oqcKy, dat: kl.dat, anh: anhLoi, at: Date.now() };
     let thongBao;
     if (kl.dat) {
         updates['trangThai'] = 'dat';
@@ -472,7 +532,7 @@ function oqcEpLuuLanKiem(date, id) {
     }
     updates['updatedAt'] = Date.now();
     db.ref(`${OQC_PATH}/${date}/${id}`).update(updates)
-        .then(() => { oqcEpVeKiemModal(date, id); oqcEpToast(thongBao, !kl.dat); })
+        .then(() => { oqcEpAnhTam = []; oqcEpVeKiemModal(date, id); oqcEpToast(thongBao, !kl.dat); })
         .catch(e => alert('❌ Không lưu được: ' + e.message));
 }
 function oqcEpXoa(date, id) {
