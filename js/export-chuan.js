@@ -35,9 +35,12 @@ const MX_THU_MUC = {
 const MX_CONG_TY = { vi: 'XƯỞNG ÉP NHỰA HẢI TÂN', cn: '海天注塑车间' };
 const MX_TIEU_DE = {
     'HT-Z-QR-08': { vi: 'BIỂU ĐIỀU KIỆN HÌNH THÀNH MÁY ÉP NHỰA (HAITIAN)', cn: '注塑机成型条件表' },
-    'BM-QC-02': { vi: 'PHIẾU KIỂM HÀNG ĐẦU TIÊN (首件)', cn: '首件检验记录表' },
-    'BM-QC-03': { vi: 'PHIẾU KIỂM TRA SẢN PHẨM ĐỊNH KỲ (2 GIỜ / LẦN)', cn: '定期巡检记录表（每2小时）' },
-    'BM-QC-05': { vi: 'BÁO CÁO PHÂN TÍCH LỖI 4M (ĐỐI SÁCH)', cn: '4M不良分析报告' },
+    // Tiêu đề BM-QC-02/03/05 dưới đây đã đối chiếu & sửa khớp CHÍNH XÁC theo file mẫu gốc khách hàng
+    // "BM-QC-01 đến 05 Bộ biểu mẫu QC - Xưởng Hải Tân.xlsx" (2026-12-14) — trước đó là tự đặt gần đúng nghĩa,
+    // không khớp chữ với bản gốc.
+    'BM-QC-02': { vi: 'BÁO CÁO KIỂM TRA KIỆN HÀNG ĐẦU TIÊN', cn: '首件检查报告' },
+    'BM-QC-03': { vi: 'BIỂU TUẦN KIỂM QC (2 GIỜ / LẦN)', cn: '巡检记录表' },
+    'BM-QC-05': { vi: 'PHIẾU ĐỐI SÁCH 4M', cn: '4M 纠正措施报告' },
     'NHATKY': { vi: 'NHẬT KÝ SỬA ĐỔI DỮ LIỆU', cn: '数据修改日志' },
     'SAOLUU': { vi: 'SAO LƯU DỮ LIỆU HÀNG THÁNG', cn: '月度数据备份' },
     'HT-Z-WI-03': { vi: 'PHIẾU KIỂM OQC HÀNG ÉP XUẤT THEO AQL', cn: '' }
