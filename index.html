@@ -89,11 +89,18 @@
 
         <!-- NỘI DUNG CHÍNH -->
         <div id="mainAppContent">
+            <!-- Thứ tự tab sắp theo đúng trình tự công việc thực tế trong ca (đổi 15/12/2026, theo yêu cầu người
+                 dùng — khôi phục lại Tab "Thông số máy HMI Haitian & KT khuôn" cũ, không xoá, chỉ đặt xuống cuối
+                 cùng): Kiểm hàng đầu tiên -> SP ép định kỳ 2h -> Thống kê lỗi -> Điều kiện ép (đầu ca/đổi khuôn,
+                 đặt ngay sau Thống kê lỗi theo yêu cầu) -> Lỗi trả về -> OQC hàng ép xuất -> Chi phí chất lượng ->
+                 Xuất báo cáo -> Xưởng In -> Thông số máy HMI & KT khuôn (cuối cùng tuyệt đối). ID pane
+                 (#tab6DieuKien, #tab7HangDau...) giữ nguyên như code cũ, chỉ đổi thứ tự + số hiệu hiển thị "TAB N"
+                 cho khớp vị trí mới. -->
             <ul class="nav nav-tabs mb-3" id="qcTabs" role="tablist">
                 <li class="nav-item">
-                    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab1ShiftCheck" type="button"
-                        onclick="renderTab1()">
-                        ⚙️ TAB 1: THÔNG SỐ MÁY (HMI HAITIAN) & KT KHUÔN
+                    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab7HangDau" type="button"
+                        onclick="faiKhoiDong()">
+                        🧪 TAB 1: KIỂM HÀNG ĐẦU TIÊN (首件)
                     </button>
                 </li>
                 <li class="nav-item">
@@ -109,9 +116,9 @@
                     </button>
                 </li>
                 <li class="nav-item">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab4XuongIn" type="button"
-                        onclick="inKhoiDong()">
-                        🖨️ TAB 4: XƯỞNG IN (KIỂM TRA HÀNG NGÀY)
+                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab6DieuKien" type="button"
+                        onclick="dkKhoiDong()">
+                        🌡️ TAB 4: ĐIỀU KIỆN ÉP (ĐẦU CA &amp; ĐỔI KHUÔN)
                     </button>
                 </li>
                 <li class="nav-item">
@@ -121,105 +128,40 @@
                     </button>
                 </li>
                 <li class="nav-item">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab6DieuKien" type="button"
-                        onclick="dkKhoiDong()">
-                        🌡️ TAB 6: ĐIỀU KIỆN ÉP (ĐẦU CA &amp; ĐỔI KHUÔN)
-                    </button>
-                </li>
-                <li class="nav-item">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab7HangDau" type="button"
-                        onclick="faiKhoiDong()">
-                        🧪 TAB 7: KIỂM HÀNG ĐẦU TIÊN (首件)
+                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab9OqcEp" type="button"
+                        onclick="oqcEpKhoiDong()">
+                        🔍 TAB 6: OQC HÀNG ÉP XUẤT (AQL)
                     </button>
                 </li>
                 <li class="nav-item">
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab8ChiPhi" type="button"
                         onclick="cplKhoiDong()">
-                        💰 TAB 8: CHI PHÍ CHẤT LƯỢNG
-                    </button>
-                </li>
-                <li class="nav-item">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab9OqcEp" type="button"
-                        onclick="oqcEpKhoiDong()">
-                        🔍 TAB 9: OQC HÀNG ÉP XUẤT (AQL)
+                        💰 TAB 7: CHI PHÍ CHẤT LƯỢNG
                     </button>
                 </li>
                 <li class="nav-item">
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab10XuatBaoCao" type="button"
                         onclick="xbcKhoiDong()">
-                        📑 TAB 10: XUẤT BÁO CÁO
+                        📑 TAB 8: XUẤT BÁO CÁO
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab4XuongIn" type="button"
+                        onclick="inKhoiDong()">
+                        🖨️ TAB 9: XƯỞNG IN (KIỂM TRA HÀNG NGÀY)
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab1ShiftCheck" type="button">
+                        🏭 TAB 10: THÔNG SỐ MÁY HMI & KT KHUÔN
                     </button>
                 </li>
             </ul>
 
             <div class="tab-content" id="qcTabsContent">
-                <!-- TAB 1 -->
-                <div class="tab-pane fade show active" id="tab1ShiftCheck" role="tabpanel">
-                    <div class="card">
-                        <div
-                            class="qc-sticky-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
-                            <div>
-                                <h5 class="fw-bold text-info m-0" id="tab1Title">Thông Số Vận Hành Máy Ép Haitian & Tình
-                                    Trạng Khuôn (Toàn Xưởng)</h5>
-                                <small class="text-light opacity-75" style="font-size: 11px;">Mã khuôn tự đồng bộ từ
-                                    MES. Tên QC điền 1 máy tự đồng bộ cho các máy cùng phân xưởng trong ca (Xưởng 1: M1-M11, Xưởng 2: M1-M10).</small>
-                            </div>
-                            <div class="d-flex align-items-center gap-2 flex-wrap">
-                                <!-- BỘ LỌC PHÂN XƯỞNG TAB 1 -->
-                                <div class="btn-group btn-group-sm rounded-pill p-1 shadow-sm qc-filter-pill-group">
-                                    <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-3"
-                                        id="btnT1FilterAll" onclick="setTab1WorkshopFilter('ALL')">🌐 Toàn Xưởng</button>
-                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3"
-                                        id="btnT1FilterX2" onclick="setTab1WorkshopFilter('XUONG2')">🏭 Xưởng 1 (M1-11)</button>
-                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3"
-                                        id="btnT1FilterX1" onclick="setTab1WorkshopFilter('XUONG1')">🏭 Xưởng 2 (M1-10)</button>
-                                </div>
-                                <!-- BỘ LỌC CA TAB 1 -->
-                                <div class="btn-group btn-group-sm rounded-pill p-1 shadow-sm qc-filter-pill-group">
-                                    <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-2"
-                                        id="btnT1ShiftAll" onclick="setTab1ShiftFilter('ALL')">☀️🌙 Cả Ca</button>
-                                    <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-2"
-                                        id="btnT1ShiftDay" onclick="setTab1ShiftFilter('NGAY')">☀️ Ca Ngày</button>
-                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2"
-                                        id="btnT1ShiftNight" onclick="setTab1ShiftFilter('DEM')">🌙 Ca Đêm</button>
-                                </div>
-                                <input type="date" id="tab1Date"
-                                    class="form-control form-control-sm fw-bold text-center qc-date-input"
-                                    style="width: 140px;" onchange="onDateChangedTab1()">
-                                <button class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3"
-                                    onclick="exportTab1Excel()">📊 Excel</button>
-                                <button class="btn btn-sm btn-3d-emerald px-3" onclick="saveTab1Data()">💾 Lưu Tab
-                                    1</button>
-                            </div>
-                        </div>
-
-                        <div class="table-responsive">
-                            <table class="table table-bordered align-middle text-center" style="min-width: 880px;">
-                                <thead>
-                                    <tr>
-                                        <th style="width: 42px;" class="sticky-col">Máy</th>
-                                        <th style="width: 60px;">Ca</th>
-                                        <th style="width: 80px;">Tên QC</th>
-                                        <th style="width: 135px;">Mã Khuôn (Đồng bộ)</th>
-                                        <th
-                                            style="width: 90px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">
-                                            KT Khuôn</th>
-                                        <th style="width: 75px;">Loại Nhựa</th>
-                                        <th style="width: 68px;">Màu Nhựa</th>
-                                        <th style="width: 95px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">Màn Hình HMI</th>
-                                        <th style="width: 54px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;" title="Chu Kỳ Deco Tiêu Chuẩn (giây)">CK Deco</th>
-                                        <th style="width: 54px; background: linear-gradient(180deg, #d97706 0%, #b45309 100%) !important;" title="Chu Kỳ Máy Thực Tế (giây)">CK Máy</th>
-                                        <th style="width: 50px;">KQ</th>
-                                        <th style="width: 75px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">Ảnh Lỗi</th>
-                                        <th style="width: 100px;">Ghi Chú Lỗi</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="tab1Tbody"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
+                <!-- TAB 1 (Tab "Thông số máy HMI Haitian & KT khuôn" cũ đã bỏ hẳn 15/12/2026 — không ai dùng).
+                     Dữ liệu lịch sử qc_tab1_store_v1 vẫn còn nguyên trên Firebase, vẫn được Tab "Thống kê lỗi" và
+                     4M đối sách đọc độc lập để tham chiếu — chỉ bỏ giao diện nhập liệu, không mất dữ liệu cũ. -->
                 <!-- TAB 2 -->
                 <div class="tab-pane fade" id="tab2PeriodicCheck" role="tabpanel">
                     <div class="card">
@@ -370,7 +312,7 @@
                 </div>
 
                 <!-- TAB 7: KIỂM TRA KIỆN HÀNG ĐẦU TIÊN -->
-                <div class="tab-pane fade" id="tab7HangDau" role="tabpanel">
+                <div class="tab-pane fade show active" id="tab7HangDau" role="tabpanel">
                     <div id="faiRoot"></div>
                 </div>
 
@@ -674,6 +616,73 @@
                 <!-- TAB 10 -->
                 <div class="tab-pane fade" id="tab10XuatBaoCao" role="tabpanel">
                     <div id="xbcRoot"></div>
+                </div>
+
+                <!-- TAB 1 CŨ (khôi phục lại 15/12/2026, đặt cuối cùng theo yêu cầu người dùng) -->
+                <div class="tab-pane fade" id="tab1ShiftCheck" role="tabpanel">
+                    <div class="card">
+                        <div
+                            class="qc-sticky-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <h5 class="fw-bold text-info m-0" id="tab1Title">Thông Số Vận Hành Máy Ép Haitian & Tình
+                                    Trạng Khuôn (Toàn Xưởng)</h5>
+                                <small class="text-light opacity-75" style="font-size: 11px;">Mã khuôn tự đồng bộ từ
+                                    MES. Tên QC điền 1 máy tự đồng bộ cho các máy cùng phân xưởng trong ca (Xưởng 1: M1-M11, Xưởng 2: M1-M10).</small>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <!-- BỘ LỌC PHÂN XƯỞNG TAB 1 -->
+                                <div class="btn-group btn-group-sm rounded-pill p-1 shadow-sm qc-filter-pill-group">
+                                    <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-3"
+                                        id="btnT1FilterAll" onclick="setTab1WorkshopFilter('ALL')">🌐 Toàn Xưởng</button>
+                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3"
+                                        id="btnT1FilterX2" onclick="setTab1WorkshopFilter('XUONG2')">🏭 Xưởng 1 (M1-11)</button>
+                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3"
+                                        id="btnT1FilterX1" onclick="setTab1WorkshopFilter('XUONG1')">🏭 Xưởng 2 (M1-10)</button>
+                                </div>
+                                <!-- BỘ LỌC CA TAB 1 -->
+                                <div class="btn-group btn-group-sm rounded-pill p-1 shadow-sm qc-filter-pill-group">
+                                    <button type="button" class="btn btn-sm btn-3d-primary rounded-pill px-2"
+                                        id="btnT1ShiftAll" onclick="setTab1ShiftFilter('ALL')">☀️🌙 Cả Ca</button>
+                                    <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-2"
+                                        id="btnT1ShiftDay" onclick="setTab1ShiftFilter('NGAY')">☀️ Ca Ngày</button>
+                                    <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2"
+                                        id="btnT1ShiftNight" onclick="setTab1ShiftFilter('DEM')">🌙 Ca Đêm</button>
+                                </div>
+                                <input type="date" id="tab1Date"
+                                    class="form-control form-control-sm fw-bold text-center qc-date-input"
+                                    style="width: 140px;" onchange="onDateChangedTab1()">
+                                <button class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3"
+                                    onclick="exportTab1Excel()">📊 Excel</button>
+                                <button class="btn btn-sm btn-3d-emerald px-3" onclick="saveTab1Data()">💾 Lưu Tab
+                                    1</button>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-bordered align-middle text-center" style="min-width: 880px;">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 42px;" class="sticky-col">Máy</th>
+                                        <th style="width: 60px;">Ca</th>
+                                        <th style="width: 80px;">Tên QC</th>
+                                        <th style="width: 135px;">Mã Khuôn (Đồng bộ)</th>
+                                        <th
+                                            style="width: 90px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">
+                                            KT Khuôn</th>
+                                        <th style="width: 75px;">Loại Nhựa</th>
+                                        <th style="width: 68px;">Màu Nhựa</th>
+                                        <th style="width: 95px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">Màn Hình HMI</th>
+                                        <th style="width: 54px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;" title="Chu Kỳ Deco Tiêu Chuẩn (giây)">CK Deco</th>
+                                        <th style="width: 54px; background: linear-gradient(180deg, #d97706 0%, #b45309 100%) !important;" title="Chu Kỳ Máy Thực Tế (giây)">CK Máy</th>
+                                        <th style="width: 50px;">KQ</th>
+                                        <th style="width: 75px; background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%) !important;">Ảnh Lỗi</th>
+                                        <th style="width: 100px;">Ghi Chú Lỗi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tab1Tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1041,10 +1050,10 @@
     <script src="js/config.js?v=20261116a"></script>
     <script src="js/state.js?v=20261113c"></script>
     <script src="js/theme.js?v=20261113c"></script>
-    <script src="js/utils.js?v=20261125a"></script>
+    <script src="js/utils.js?v=20261215a"></script>
     <script src="js/export-chuan.js?v=20261215a"></script>
     <script src="js/auth.js?v=20261214a"></script>
-    <script src="js/firebase-service.js?v=20261113c"></script>
+    <script src="js/firebase-service.js?v=20261215a"></script>
     <script src="js/mes-sync.js?v=20261116a"></script>
     <script src="js/zalo.js?v=20261113c"></script>
     <script src="js/image-service.js?v=20261113c"></script>
