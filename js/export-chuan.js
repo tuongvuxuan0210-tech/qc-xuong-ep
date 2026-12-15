@@ -155,7 +155,23 @@ function mxNguoiXuat() {
 // cfg dạng nhiều sheet: { maBieu, tuNgay, denNgay, sheets:[{sheetName, columns, rows, ghiChuThem}, ...] }
 //   — sheet đầu tiên là sheet chính (Excel sẽ mở ra ngay sheet này), các sheet sau là chi tiết bổ sung.
 //   Mỗi sheet đều có đủ dòng tiêu đề công ty + tên biểu + stamp, để in/xem riêng từng sheet vẫn rõ nguồn gốc.
+// Sheet "lưới thô" (aoa): dùng khi cần dựng đúng layout bảng/ô gộp của biểu giấy gốc (vd HT-Z-QR-08 §6 —
+// xem dkXayAoaBieuChuan() trong js/dieu-kien-ep.js) thay vì bảng 1-dòng-tiêu-đề + N-dòng-dữ-liệu thông thường.
+// sheetConf dạng này: { sheetName, aoa:[[...]], merges:[{s,e}], cols:[{wch}], cellStyles:[{pos:{r,c}, s}] }
+// — KHÔNG có columns/rows; nơi gọi tự dựng toàn bộ nội dung (kể cả dòng tiêu đề nếu muốn).
+function mxXayDungSheetTho(sheetConf) {
+    let ws = XLSX.utils.aoa_to_sheet(sheetConf.aoa);
+    if (sheetConf.merges) ws['!merges'] = sheetConf.merges;
+    if (sheetConf.cols) ws['!cols'] = sheetConf.cols;
+    if (sheetConf.rowHeights) ws['!rows'] = sheetConf.rowHeights;
+    (sheetConf.cellStyles || []).forEach(cs => {
+        let cell = ws[XLSX.utils.encode_cell(cs.pos)];
+        if (cell) cell.s = cs.s;
+    });
+    return ws;
+}
 function mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay) {
+    if (sheetConf.aoa) return mxXayDungSheetTho(sheetConf);
     let { columns, rows, ghiChuThem } = sheetConf;
     let soCot = columns.length;
     let aoa = [];
@@ -223,7 +239,8 @@ async function mxDongGoiExcel(cfg) {
     let danhSachSheet = cfg.sheets && cfg.sheets.length
         ? cfg.sheets
         : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem }];
-    let coDuLieu = danhSachSheet.some(s => s.rows && s.rows.length);
+    let coND = s => (s.rows && s.rows.length) || (s.aoa && s.aoa.length);
+    let coDuLieu = danhSachSheet.some(coND);
     if (!coDuLieu) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
     let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
     let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay);
@@ -238,7 +255,7 @@ async function mxDongGoiExcel(cfg) {
         });
     }
     danhSachSheet.forEach(sheetConf => {
-        if (!sheetConf.rows || !sheetConf.rows.length) return; // bỏ qua sheet rỗng, không chèn sheet trống vào file
+        if (!coND(sheetConf)) return; // bỏ qua sheet rỗng, không chèn sheet trống vào file
         let ws = mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay);
         XLSX.utils.book_append_sheet(wb, ws, sheetConf.sheetName || maBieu);
     });

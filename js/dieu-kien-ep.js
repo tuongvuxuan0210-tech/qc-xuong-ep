@@ -1187,6 +1187,99 @@ function dkDanhSachThongSo() {
     return out;
 }
 
+// Dựng sheet "lưới thô" (aoa + merges + style) đúng cấu trúc bảng/nhóm thông số của biểu giấy gốc HT-Z-QR-08
+// (đối chiếu trực tiếp file D:\audit mattel\...\HT-Z-QR-08 注塑机成型条件表...xlsx ngày 2026-12-15): mỗi lần QC xác
+// nhận = 1 khối riêng, mỗi nhóm thông số trình bày thành 1 bảng con (vùng/cấp = cột, 1 dòng giá trị QC đã xác
+// nhận ở Tab 6) — thay vì liệt kê phẳng mỗi thông số 1 cột như sheet "ChiTietThongSo". Ô ngoài dung sai (nằm
+// trong row.NG_ds, xem dkLayDuLieuXuat) được tô đỏ để dễ thấy. Dùng chung hạ tầng mxXayDungSheetTho() trong
+// js/export-chuan.js (cfg.aoa/merges/cols/cellStyles thay cho cfg.columns/rows thông thường).
+function dkXayAoaBieuChuan(rows) {
+    const SO_COT = 7;
+    let aoa = [], merges = [], cellStyles = [];
+    function dong(cells) { aoa.push((cells || []).concat(Array(Math.max(0, SO_COT - (cells || []).length)).fill(''))); }
+    function hang() { return aoa.length - 1; }
+    function V(row, pid) { let v = row[`TS_${pid}`]; return (v === undefined || v === null) ? '' : v; }
+    function laNg(row, pid) { return !!pid && String(row.NG_ds || '').split(',').includes(pid); }
+    function toNg(row, ids, offset) {
+        ids.forEach((pid, i) => { if (laNg(row, pid)) cellStyles.push({ pos: { r: hang(), c: offset + i }, s: { font: { bold: true, color: { rgb: 'B71C1C' } }, fill: { fgColor: { rgb: 'FFCDD2' } } } }); });
+    }
+    function tieuDeNhom(text) {
+        dong([text]);
+        merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
+        cellStyles.push({ pos: { r: hang(), c: 0 }, s: { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0369A1' } } } });
+    }
+    function hangNhan(cells) {
+        dong(cells);
+        cells.forEach((v, c) => { if (v) cellStyles.push({ pos: { r: hang(), c }, s: { font: { bold: true, sz: 9 }, fill: { fgColor: { rgb: 'DCE9F7' } } } }); });
+    }
+    rows.forEach((row, idx) => {
+        if (idx > 0) { dong([]); dong([]); }
+        dong([`HT-Z-QR-08 · ${row.May || ''} · ${row.Ca || ''} · ${row.Ngay || ''} · Khuôn: ${row.MaKhuon || ''} · Kết quả: ${row.KetQua || ''}`]);
+        merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
+        cellStyles.push({ pos: { r: hang(), c: 0 }, s: { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: row.KetQua === 'NG' ? 'FFCDD2' : 'D9F2D9' } } } });
+
+        hangNhan(['Mã SP', 'Tên SP', 'Loại nhựa', 'Màu', 'Số cavity', 'Người kiểm', 'Loại kiểm']);
+        dong([row.MaSP, row.TenSP, row.Nhua, row.Mau, row.Cavity, row.NguoiKiem, row.Loai]);
+
+        dong([]);
+        tieuDeNhom('1. Nhiệt độ nòng (°C)  — dung sai ±3°C (Dầu TL ±5°C)');
+        hangNhan(['Vòi phun', 'Vùng 1', 'Vùng 2', 'Vùng 3', 'Vùng 4', 'Cổ phễu', 'Dầu TL']);
+        dong([V(row, 'nh_voi'), V(row, 'nh_v1'), V(row, 'nh_v2'), V(row, 'nh_v3'), V(row, 'nh_v4'), V(row, 'nh_cophieu'), V(row, 'nh_dau')]);
+        toNg(row, ['nh_voi', 'nh_v1', 'nh_v2', 'nh_v3', 'nh_v4', 'nh_cophieu', 'nh_dau'], 0);
+
+        dong([]);
+        tieuDeNhom('Nhiệt khuôn · Sấy nhựa · Pha phế');
+        hangNhan(['Khuôn cố định', 'Khuôn di động', 'Nhiệt sấy', 'T.gian sấy', 'Pha phế %', '', '']);
+        dong([V(row, 'kh_codinh'), V(row, 'kh_didong'), V(row, 'say_nhiet'), V(row, 'say_tg'), V(row, 'pha_xay'), '', '']);
+        toNg(row, ['kh_codinh', 'kh_didong', 'say_nhiet', 'say_tg', 'pha_xay'], 0);
+
+        dong([]);
+        tieuDeNhom('2. Bắn keo (Injection)  — dung sai ±10%');
+        hangNhan(['', 'Cấp 1', 'Cấp 2', 'Cấp 3', 'Cấp 4', '', '']);
+        dong(['Áp suất (bar)', V(row, 'bk_ap1'), V(row, 'bk_ap2'), V(row, 'bk_ap3'), V(row, 'bk_ap4'), '', '']);
+        toNg(row, [null, 'bk_ap1', 'bk_ap2', 'bk_ap3', 'bk_ap4'], 0);
+        dong(['Tốc độ (%)', V(row, 'bk_td1'), V(row, 'bk_td2'), V(row, 'bk_td3'), V(row, 'bk_td4'), '', '']);
+        toNg(row, [null, 'bk_td1', 'bk_td2', 'bk_td3', 'bk_td4'], 0);
+        dong(['Vị trí (mm)', V(row, 'bk_vt1'), V(row, 'bk_vt2'), V(row, 'bk_vt3'), V(row, 'bk_vt4'), '', '']);
+        toNg(row, [null, 'bk_vt1', 'bk_vt2', 'bk_vt3', 'bk_vt4'], 0);
+
+        dong([]);
+        tieuDeNhom('Bảo áp (Holding)  — dung sai ±10%');
+        hangNhan(['', 'Bảo áp 1', 'Bảo áp 2', '', '', '', '']);
+        dong(['Áp suất (bar)', V(row, 'ba_ap1'), V(row, 'ba_ap2'), '', '', '', '']);
+        toNg(row, [null, 'ba_ap1', 'ba_ap2'], 0);
+        dong(['Tốc độ (%)', V(row, 'ba_td1'), V(row, 'ba_td2'), '', '', '', '']);
+        toNg(row, [null, 'ba_td1', 'ba_td2'], 0);
+        dong(['Thời gian (s)', V(row, 'ba_tg1'), V(row, 'ba_tg2'), '', '', '', '']);
+        toNg(row, [null, 'ba_tg1', 'ba_tg2'], 0);
+
+        dong([]);
+        tieuDeNhom('Lấy nhựa · Hút lùi  — dung sai ±10%');
+        hangNhan(['', 'Lấy 1', 'Lấy 2', 'Hút lùi', '', '', '']);
+        dong(['Áp lực lấy nhựa (bar)', V(row, 'ln_al1'), V(row, 'ln_al2'), '', '', '', '']);
+        toNg(row, [null, 'ln_al1', 'ln_al2'], 0);
+        dong(['Áp suất lưng (bar)', V(row, 'ln_ap1'), V(row, 'ln_ap2'), V(row, 'hl_ap'), '', '', '']);
+        toNg(row, [null, 'ln_ap1', 'ln_ap2', 'hl_ap'], 0);
+        dong(['Tốc độ (%)', V(row, 'ln_td1'), V(row, 'ln_td2'), V(row, 'hl_td'), '', '', '']);
+        toNg(row, [null, 'ln_td1', 'ln_td2', 'hl_td'], 0);
+        dong(['Vị trí (mm)', V(row, 'ln_vt1'), V(row, 'ln_vt2'), V(row, 'hl_vt'), '', '', '']);
+        toNg(row, [null, 'ln_vt1', 'ln_vt2', 'hl_vt'], 0);
+
+        dong([]);
+        tieuDeNhom('V/P · Chu kỳ · Trọng lượng  — △ = QC bắt buộc đo; Chu kỳ dung sai ±3s');
+        hangNhan(['Vị trí V/P (mm)', 'T.gian bắn△ (s)', 'Đệm keo△ (mm)', 'Làm mát (s)', 'Chu kỳ△ (s)', 'TL SP△ (g)', 'Lực kẹp (Tấn)']);
+        dong([V(row, 'vp_vt'), V(row, 'vp_tgban'), V(row, 'vp_dem'), V(row, 'ck_lammat'), V(row, 'ck_chuky'), V(row, 'tl_sp'), V(row, 'ck_luckep')]);
+        toNg(row, ['vp_vt', 'vp_tgban', 'vp_dem', 'ck_lammat', 'ck_chuky', 'tl_sp', 'ck_luckep'], 0);
+
+        if (row.GhiChu) {
+            dong([]);
+            dong([`Ghi chú: ${row.GhiChu}`]);
+            merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
+        }
+    });
+    return { aoa, merges, cols: Array(SO_COT).fill({ wch: 15 }), cellStyles };
+}
+
 // Tách riêng phần LẤY DỮ LIỆU của HT-Z-QR-08 (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo"
 // (js/xuat-bao-cao.js) gọi lại được với khoảng ngày tự chọn ở đó. exportDieuKienEpExcel() dưới vẫn hỏi qua modal như cũ.
 async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
@@ -1212,7 +1305,8 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     Ngay: ngay, May: qcTenMayDu(r.may), Ca: r.ca || '', MaKhuon: r.moldId || '',
                     MaSP: info.maSP || '', TenSP: info.tenSP || '', Nhua: info.nhua || '', Mau: info.mau || '', Cavity: info.cavity || '',
                     Loai: r.loai || '', KetQua: r.kq || '', NguoiKiem: r.by || '', Email: r.email || '',
-                    ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || ''
+                    ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || '',
+                    NG_ds: Array.isArray(r.ng) ? r.ng.join(',') : ''   // danh sách id thông số NG (ngoài dung sai) — dùng để tô đỏ ô trong sheet lưới BieuMauGoc
                 };
                 thongSo.forEach(p => { row[`TS_${p.id}`] = (r.vals && r.vals[p.id] !== undefined) ? r.vals[p.id] : ''; });
                 rows.push(row);
@@ -1231,13 +1325,18 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
         { key: 'Email', label: 'Tài khoản', wch: 20 }, { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
     ]);
     let tsCols = thongSo.map(p => ({ key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten}${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 11 }));
+    // Sheet 3 (lưới thô) — mỗi lần xác nhận = 1 khối, trình bày đúng dạng bảng/nhóm của biểu giấy gốc HT-Z-QR-08
+    // (vùng/cấp = cột, 1 dòng giá trị QC đã xác nhận), thay cho cách liệt kê phẳng như sheet ChiTietThongSo —
+    // theo yêu cầu đối chiếu 2026-12-15 (xem dkXayAoaBieuChuan() ở trên).
+    let bieuChuan = dkXayAoaBieuChuan(rows);
     return {
         sheets: [
             { sheetName: 'TongHop', columns: tomTatCols, rows },
             {
                 sheetName: 'ChiTietThongSo', columns: baseCols.concat(tsCols), rows,
                 ghiChuThem: 'Các cột từ "NH:" trở đi là chi tiết thông số máy ép theo từng nhóm (xem nhãn cột để biết nhóm + đơn vị). Sheet "Tổng hợp" là bản tóm tắt dùng để xem/đối chiếu nhanh.'
-            }
+            },
+            { sheetName: 'BieuMauGoc', aoa: bieuChuan.aoa, merges: bieuChuan.merges, cols: bieuChuan.cols, cellStyles: bieuChuan.cellStyles }
         ]
     };
 }
