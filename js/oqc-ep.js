@@ -133,12 +133,8 @@ function oqcEpPhanTichChuoi(raw) {
     }
     return kq;
 }
-function oqcEpDoanXuongTuChuoi(raw) {
-    let m = /X([12])-/.exec(String(raw || ''));
-    if (m) return 'X' + m[1];
-    if (typeof pqXuongCuaToi === 'function') { let x = pqXuongCuaToi(); if (x === 'X1' || x === 'X2') return x; }
-    return 'X1';
-}
+// (Trước đây có oqcEpDoanXuongTuChuoi() đoán Xưởng từ chuỗi QR — bỏ, vì Xưởng giờ suy ra thẳng từ
+// Máy đã chọn ở toolbar ngoài qua qcSoXuong(), không cần đoán từ QR/phân quyền tài khoản nữa.)
 
 // ===================== 3. KHUNG TAB / NẠP DỮ LIỆU THEO KHOẢNG NGÀY =====================
 let oqcEpStore = {};           // ngay -> { id: rec }
@@ -147,6 +143,21 @@ let oqcEpListenerRange = '';
 let oqcEpDangGom = null;       // { tems:[...] } — phiên quét đang gom nhiều tem/túi trước khi "Bắt đầu kiểm"
 
 function oqcEpId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ===================== CA / MÁY ĐANG QUÉT (chọn 1 lần ở ngoài, áp dụng cho mọi tem quét sau đó) =====================
+// Trước đây "Ca"/"Máy" là 2 ô gõ tay NẰM TRONG hộp thoại xác nhận sau khi quét — QC phải gõ lại mỗi lần quét 1
+// tem mới rất mất công (và QR trên tem hầu như không có sẵn 2 trường này để tự điền). Theo yêu cầu người dùng
+// (15/12/2026): chuyển ra NGOÀI, chọn 1 lần ở đầu trang, áp dụng cho mọi tem quét sau đó cho tới khi đổi lại.
+function oqcEpCaMacDinh() { return (typeof inDefaultShift === 'function') ? inDefaultShift() : 'NGAY'; }
+let oqcEpCaChon = localStorage.getItem('oqc_ep_ca_chon') || oqcEpCaMacDinh();
+let oqcEpMayChon = localStorage.getItem('oqc_ep_may_chon') || '';
+function oqcEpLuuLuaChonCaMay() {
+    let selCa = document.getElementById('oqcEpCaChonSel'), selMay = document.getElementById('oqcEpMayChonSel');
+    oqcEpCaChon = selCa ? selCa.value : oqcEpCaChon;
+    oqcEpMayChon = selMay ? selMay.value : oqcEpMayChon;
+    try { localStorage.setItem('oqc_ep_ca_chon', oqcEpCaChon); localStorage.setItem('oqc_ep_may_chon', oqcEpMayChon); } catch (e) {}
+}
+function oqcEpNhanCa() { return oqcEpCaChon === 'DEM' ? 'Ca Đêm' : 'Ca Ngày'; }
 
 function oqcEpKhoiDong() {
     if (!isConnected || !db || !isEditMode) return;
@@ -168,13 +179,23 @@ function oqcEpDungKhung() {
         <div class="qc-sticky-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
                 <h5 class="fw-bold text-info m-0">🔍 OQC Hàng Ép Xuất (theo AQL)</h5>
-                <small class="text-light opacity-75" style="font-size: 11px;">Quét tem lô (in từ trạm cân) → quét 1 hoặc nhiều túi/bao cùng lô, hệ thống tự cộng dồn tổng SL → tự tra cỡ mẫu AQL → nhập kết quả kiểm, tối đa 3 lần/lô.</small>
+                <small class="text-light opacity-75" style="font-size: 11px;">Chọn Ca + Máy đang kiểm → quét tem lô (in từ trạm cân) → quét 1 hoặc nhiều túi/bao cùng lô, hệ thống tự cộng dồn tổng SL → tự tra cỡ mẫu AQL → nhập kết quả kiểm, tối đa 3 lần/lô.</small>
             </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <label class="btn btn-sm btn-3d-primary rounded-pill px-3 mb-0">📷 Quét tem mới
-                    <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="oqcEpQuetTemMoi(this)"></label>
-                <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" onclick="oqcEpXuatExcel()">📑 Xuất Excel (hồ sơ điện tử)</button>
-            </div>
+            <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" onclick="oqcEpXuatExcel()">📑 Xuất Excel (hồ sơ điện tử)</button>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap px-3 pt-2 pb-1" style="background:rgba(13,110,253,0.07);">
+            <span class="small fw-bold text-info">Đang quét cho:</span>
+            <select id="oqcEpCaChonSel" class="form-select form-select-sm fw-bold" style="width:125px;" onchange="oqcEpLuuLuaChonCaMay()">
+                <option value="NGAY">🌞 Ca Ngày</option>
+                <option value="DEM">🌙 Ca Đêm</option>
+            </select>
+            <select id="oqcEpMayChonSel" class="form-select form-select-sm fw-bold" style="width:180px;" onchange="oqcEpLuuLuaChonCaMay()">
+                <option value="">— Chọn máy —</option>
+                ${qcDsMay('ALL').map(m => `<option value="${m}">${escapeHtml(qcTenMayDu(m))}</option>`).join('')}
+            </select>
+            <label class="btn btn-sm btn-3d-primary rounded-pill px-3 mb-0">📷 Quét tem mới
+                <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="oqcEpQuetTemMoi(this)"></label>
+            <span class="small opacity-75">Chọn xong Ca + Máy rồi mới quét tem — khỏi phải nhập lại Ca/Máy cho từng tem.</span>
         </div>
         <div class="card-body">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -196,6 +217,8 @@ function oqcEpDungKhung() {
         </div>
     </div>
     <div id="oqcEpToast" class="in-toast"></div>`;
+    document.getElementById('oqcEpCaChonSel').value = oqcEpCaChon;
+    document.getElementById('oqcEpMayChonSel').value = oqcEpMayChon;
 }
 
 function oqcEpRange() {
@@ -275,6 +298,7 @@ async function oqcEpQuetTemMoi(input) {
     let file = (input.files || [])[0];
     input.value = '';
     if (!file || !checkAuthOrAlert()) return;
+    if (!oqcEpMayChon) { alert('⚠️ Phải chọn Máy đang kiểm (góc trên) trước khi quét tem.'); return; }
     oqcEpDangGom = { tems: [] }; // bắt đầu 1 phiên gom tem mới
     await oqcEpQuetVaThem(file);
 }
@@ -313,7 +337,6 @@ function oqcEpVeFormXacNhan() {
     if (!oqcEpDangGom || !oqcEpDangGom.tems.length) return;
     let tems = oqcEpDangGom.tems;
     let dau = tems[0];
-    let xuongDoan = oqcEpDoanXuongTuChuoi(dau.raw);
     let tongSl = oqcEpTongSlGom();
     let el = dkTaoModal('oqcEpModal', '📋 XÁC NHẬN THÔNG TIN LÔ (OQC)', '',
         `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Hủy</button>
@@ -337,14 +360,10 @@ function oqcEpVeFormXacNhan() {
             <div class="col-6"><label class="form-label small fw-bold mb-1">Tổng số lượng (SL)</label><input type="number" min="1" class="form-control form-control-sm fw-bold" id="oqcEpInSoLuong" value="${tongSl}"></div>
             <div class="col-6"><label class="form-label small fw-bold mb-1">Lot No</label><input type="text" class="form-control form-control-sm" id="oqcEpInLot" value="${escapeHtml(dau.lot)}"></div>
             <div class="col-6"><label class="form-label small fw-bold mb-1">Order</label><input type="text" class="form-control form-control-sm" id="oqcEpInOrder" value="${escapeHtml(dau.order)}"></div>
-            <div class="col-6"><label class="form-label small fw-bold mb-1">Ca</label><input type="text" class="form-control form-control-sm" id="oqcEpInCa" value="${escapeHtml(dau.ca)}" placeholder="VD: Ca 1"></div>
-            <div class="col-6"><label class="form-label small fw-bold mb-1">Máy</label><input type="text" class="form-control form-control-sm" id="oqcEpInMay" value="${escapeHtml(dau.may)}" placeholder="VD: May 12"></div>
-            <div class="col-6"><label class="form-label small fw-bold mb-1">Xưởng</label>
-                <select class="form-select form-select-sm fw-bold" id="oqcEpInXuong">
-                    <option value="X1" ${xuongDoan === 'X1' ? 'selected' : ''}>Xưởng 1</option>
-                    <option value="X2" ${xuongDoan === 'X2' ? 'selected' : ''}>Xưởng 2</option>
-                </select>
-            </div>
+        </div>
+        <div class="small mt-2 p-2 rounded" style="background:rgba(13,110,253,0.08);">
+            📍 Ca / Máy (đã chọn ở ngoài): <b>${escapeHtml(oqcEpNhanCa())} · ${escapeHtml(qcTenMayDu(oqcEpMayChon))}</b>
+            <span class="opacity-75">— sai thì đóng hộp thoại này, đổi lại ở góc trên rồi quét lại tem.</span>
         </div>
         <div class="small opacity-75 mt-1">💡 Nếu lô xuất gồm nhiều túi/bao, cứ bấm "📷 Quét thêm tem (cùng lô)" lần lượt — hệ thống tự cộng dồn Tổng SL rồi mới tra cỡ mẫu AQL.</div>`;
     bootstrap.Modal.getOrCreateInstance(el).show();
@@ -355,14 +374,15 @@ function oqcEpBatDauKiem() {
     let soLuong = parseInt(document.getElementById('oqcEpInSoLuong').value) || 0;
     let lot = (document.getElementById('oqcEpInLot').value || '').trim();
     let order = (document.getElementById('oqcEpInOrder').value || '').trim();
-    let ca = (document.getElementById('oqcEpInCa').value || '').trim();
-    let may = (document.getElementById('oqcEpInMay').value || '').trim();
-    let xuong = document.getElementById('oqcEpInXuong').value;
+    if (!oqcEpMayChon) { alert('⚠️ Phải chọn Máy đang kiểm (góc trên) trước khi bắt đầu kiểm.'); return; }
+    let ca = oqcEpNhanCa();
+    let may = qcTenMayDu(oqcEpMayChon);
+    let xuong = qcSoXuong(oqcEpMayChon) === 1 ? 'X1' : 'X2';
     let tems = (oqcEpDangGom && oqcEpDangGom.tems) || [];
     if (!maHang) { alert('⚠️ Phải nhập Mã hàng.'); return; }
     if (!soLuong || soLuong <= 0) { alert('⚠️ Phải nhập Tổng số lượng (SL) lớn hơn 0 để tra bảng AQL.'); return; }
     if (typeof pqKiemMay === 'function') {
-        let loi = pqKiemMay(xuong === 'X1' ? 11 : 1);
+        let loi = pqKiemMay(oqcEpMayChon);
         if (loi) { alert(loi); return; }
     }
     let aql = oqcEpTraAql(soLuong);
