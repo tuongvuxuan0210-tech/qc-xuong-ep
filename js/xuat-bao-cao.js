@@ -126,5 +126,8 @@ async function xbcLayCfg(i) {
     }
 }
 async function xbcXemTruoc(i) { let cfg = await xbcLayCfg(i); if (cfg) mxXemTruoc(cfg); }
-async function xbcXuatExcel(i) { let cfg = await xbcLayCfg(i); if (cfg) await mxDongGoiExcel(cfg); }
-async function xbcXuatPdf(i) { let cfg = await xbcLayCfg(i); if (cfg) await mxDongGoiPdf(cfg); }
+// mxDamBaoQuyenThuMuc() PHẢI gọi TRƯỚC xbcLayCfg() (không phải sau) — xbcLayCfg() đọc Firebase nhiều lượt (có thể
+// mất vài giây), lúc đó cử chỉ bấm nút vừa rồi đã hết hạn nên xin quyền thư mục lúc đó sẽ không có tác dụng
+// (xem ghi chú đầy đủ tại mxDamBaoQuyenThuMuc() trong js/export-chuan.js — lỗi thực tế người dùng báo 15/12/2026).
+async function xbcXuatExcel(i) { await mxDamBaoQuyenThuMuc(); let cfg = await xbcLayCfg(i); if (cfg) await mxDongGoiExcel(cfg); }
+async function xbcXuatPdf(i) { await mxDamBaoQuyenThuMuc(); let cfg = await xbcLayCfg(i); if (cfg) await mxDongGoiPdf(cfg); }

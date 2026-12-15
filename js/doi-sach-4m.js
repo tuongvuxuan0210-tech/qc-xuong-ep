@@ -653,6 +653,7 @@ async function qcXuatExcelDoiSach() {
     let fromDate = document.getElementById('tab3FromDate').value || getTodayISO(), toDate = document.getElementById('tab3ToDate').value || getTodayISO();
     if (!tab3LastDisplayList.length) { alert('Không có dữ liệu lỗi để xuất!'); return; }
     let maKhuonLoc = (prompt('Lọc theo mã khuôn (để trống nếu lấy tất cả):', '') || '').trim();
+    await mxDamBaoQuyenThuMuc(); // xin lại quyền thư mục ngay lúc này (xem ghi chú ở hàm, js/export-chuan.js)
     let data = await tab3LayDuLieuXuat(fromDate, toDate, maKhuonLoc);
     if (!data.rows.length) { alert('Không có dòng nào khớp mã khuôn đã lọc!'); return; }
     await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-05', sheetName: 'DoiSach4M', tuNgay: fromDate, denNgay: toDate }, data));

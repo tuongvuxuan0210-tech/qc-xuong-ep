@@ -101,6 +101,27 @@ async function mxXinQuyenThuMuc() {
     }
 }
 
+// Xin LẠI quyền ghi (nếu cần) NGAY trong lúc còn "cử chỉ bấm" của người dùng (nút "Xác nhận" ở modal chọn
+// khoảng ngày — xem mxHoiKhoangNgay() bên dưới) — chứ KHÔNG đợi đến cuối (như mxLuuVaoThuMuc() vẫn làm).
+// Lý do: handle.requestPermission() chỉ thực sự hiện hộp thoại / có tác dụng khi gọi trong lúc trình duyệt còn
+// tính là "người dùng vừa thao tác" (user activation) — khoảng thời gian này RẤT ngắn (dưới 1 giây). Luồng xuất
+// cũ gọi requestPermission() ở bước CUỐI CÙNG, sau khi đã đọc xong dữ liệu Firebase (nhiều lượt gọi mạng, có thể
+// mất vài giây) — lúc đó cử chỉ bấm ban đầu đã hết hạn, trình duyệt âm thầm từ chối (không hiện hộp thoại gì),
+// khiến quyền trông như "mất" dù QC bấm "🔑 Cấp quyền thư mục hồ sơ" và thấy "✅ Đã cấp quyền" trước đó — file vẫn
+// rơi về tải Downloads. Lỗi thực tế người dùng báo 15/12/2026, xuất hiện sau khi tải code mới (git push) rồi tải
+// lại trang — khớp với hành vi Chrome không giữ quyền FileSystemAccess qua các lần mở trang/phiên mới, phải xin
+// lại qua requestPermission() mỗi phiên. Gọi hàm này ngay khi còn cử chỉ bấm giúp quyền được xác nhận lại kịp lúc;
+// mxLuuVaoThuMuc() ở bước cuối chỉ cần queryPermission() (không cần cử chỉ bấm) nên vẫn thấy đúng "granted".
+async function mxDamBaoQuyenThuMuc() {
+    if (!mxCoHoTroFS()) return;
+    try {
+        let handle = await mxLayTayThuMucDaLuu();
+        if (!handle) return; // chưa từng cấp quyền lần nào -> không có gì để xin lại, cứ để rơi về Downloads như cũ
+        let quyen = await handle.queryPermission({ mode: 'readwrite' });
+        if (quyen !== 'granted') await handle.requestPermission({ mode: 'readwrite' });
+    } catch (e) { console.warn('Không xin lại được quyền thư mục (nếu vẫn chưa có quyền, file xuất sẽ tự rơi về tải Downloads):', e); }
+}
+
 function mxNutCapQuyenHtml() {
     return `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="mxXinQuyenThuMuc()" title="Chỉ cần bấm 1 lần — sau đó file xuất tự lưu đúng thư mục, không cần tải về rồi tự chuyển nữa">🔑 Cấp quyền thư mục hồ sơ</button>`;
 }
@@ -343,13 +364,14 @@ function mxHoiKhoangNgay(cfg) {
         let modal = bootstrap.Modal.getOrCreateInstance(el);
         let daXong = false;
         let btnOk = document.getElementById('mxModalLocBtnOk');
-        btnOk.onclick = () => {
+        btnOk.onclick = async () => {
             let tuNgay = document.getElementById('mxTuNgay').value;
             let denNgay = document.getElementById('mxDenNgay').value || tuNgay;
             if (!tuNgay) { alert('⚠️ Phải chọn ít nhất "Từ ngày".'); return; }
             if (tuNgay > denNgay) [tuNgay, denNgay] = [denNgay, tuNgay];
             let locs = {};
             (cfg.locs || []).forEach(l => { locs[l.id] = (document.getElementById(`mxLoc_${l.id}`).value || '').trim(); });
+            await mxDamBaoQuyenThuMuc(); // xin lại quyền thư mục NGAY lúc còn cử chỉ bấm này — xem ghi chú ở hàm
             daXong = true;
             modal.hide();
             resolve({ tuNgay, denNgay, locs });

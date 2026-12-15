@@ -114,6 +114,10 @@
         async function exportBackupJson(tuDong) {
             if (!tuDong && !checkAuthOrAlert()) return;
             if (!isConnected || !db) { if (!tuDong) alert("⚠️ Không thể kết nối tới Firebase Database."); return; }
+            // Xin lại quyền thư mục NGAY lúc còn cử chỉ bấm nút (chỉ khi bấm tay — tự động sao lưu ban đêm không có
+            // cử chỉ nào để xin) — trước khi đọc xong ~19 nhánh Firebase bên dưới làm mất cử chỉ bấm (xem ghi chú
+            // đầy đủ tại mxDamBaoQuyenThuMuc() trong js/export-chuan.js).
+            if (!tuDong) await mxDamBaoQuyenThuMuc();
             try {
                 let duLieu = {};
                 await Promise.all(MX_SAOLUU_NHANH.map(async nhanh => {

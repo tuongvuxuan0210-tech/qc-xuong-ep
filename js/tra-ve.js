@@ -637,6 +637,7 @@ async function rvXuatExcel() {
     let { from, to } = rvRange();
     let maHangLoc = (prompt('Lọc theo mã hàng (để trống nếu lấy tất cả):', '') || '').trim();
     let loLoc = (prompt('Lọc theo Order / Lot (để trống nếu lấy tất cả):', '') || '').trim();
+    await mxDamBaoQuyenThuMuc(); // xin lại quyền thư mục ngay lúc này (xem ghi chú ở hàm, js/export-chuan.js)
     let data = await rvLayDuLieuXuat(from, to, maHangLoc, loLoc);
     if (!data.rows.length) { alert('Không có dòng nào khớp bộ lọc mã hàng / lô!'); return; }
     await mxDongGoiExcel(Object.assign({ maBieu: 'BM-QC-05', sheetName: 'LoiTraVe', tuNgay: from, denNgay: to }, data));

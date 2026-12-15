@@ -1193,12 +1193,20 @@ function dkDanhSachThongSo() {
 // nhận ở Tab 6) — thay vì liệt kê phẳng mỗi thông số 1 cột như sheet "ChiTietThongSo". Ô ngoài dung sai (nằm
 // trong row.NG_ds, xem dkLayDuLieuXuat) được tô đỏ để dễ thấy. Dùng chung hạ tầng mxXayDungSheetTho() trong
 // js/export-chuan.js (cfg.aoa/merges/cols/cellStyles thay cho cfg.columns/rows thông thường).
+// LƯU Ý QUAN TRỌNG khi đọc sheet này: mỗi thông số có 2 dòng — "Chuẩn" (lấy từ Bản điều kiện ép CHUẨN theo
+// khuôn+máy, mục 5 Tab 6 — giá trị kỹ thuật thiết lập 1 lần cho khuôn đó) và "QC xác nhận" (giá trị QC đo/ xác
+// nhận thực tế CA này). Dòng "QC xác nhận" chỉ có số ở các thông số được đánh dấu "QC KIỂM" khi tạo bản chuẩn cho
+// khuôn đó — các thông số còn lại để trống là ĐÚNG (không phải lỗi phần mềm): KHÔNG phải cứ máy nào khuôn nào QC
+// cũng đo lại toàn bộ ~49 thông số mỗi ca, chỉ đo các mục được chọn "QC KIỂM" lúc thiết lập chuẩn. Nếu 1 khuôn mà
+// cột "QC xác nhận" trống gần hết, nghĩa là lúc lập bản chuẩn cho khuôn đó rất ít mục được tick "QC KIỂM" — muốn
+// QC đo nhiều thông số hơn thì vào Tab 6 mục 5 (Bản điều kiện ép CHUẨN) tick thêm ô "QC KIỂM" cho khuôn đó.
 function dkXayAoaBieuChuan(rows) {
-    const SO_COT = 7;
+    const SO_COT = 8; // cột 0 = nhãn dòng (tên đại lượng / "Chuẩn" · "QC xác nhận"); cột 1-7 = dữ liệu (vùng/cấp)
     let aoa = [], merges = [], cellStyles = [];
     function dong(cells) { aoa.push((cells || []).concat(Array(Math.max(0, SO_COT - (cells || []).length)).fill(''))); }
     function hang() { return aoa.length - 1; }
     function V(row, pid) { let v = row[`TS_${pid}`]; return (v === undefined || v === null) ? '' : v; }
+    function C(row, pid) { let v = row[`CHUAN_${pid}`]; return (v === undefined || v === null) ? '' : v; }
     function laNg(row, pid) { return !!pid && String(row.NG_ds || '').split(',').includes(pid); }
     function toNg(row, ids, offset) {
         ids.forEach((pid, i) => { if (laNg(row, pid)) cellStyles.push({ pos: { r: hang(), c: offset + i }, s: { font: { bold: true, color: { rgb: 'B71C1C' } }, fill: { fgColor: { rgb: 'FFCDD2' } } } }); });
@@ -1212,64 +1220,59 @@ function dkXayAoaBieuChuan(rows) {
         dong(cells);
         cells.forEach((v, c) => { if (v) cellStyles.push({ pos: { r: hang(), c }, s: { font: { bold: true, sz: 9 }, fill: { fgColor: { rgb: 'DCE9F7' } } } }); });
     }
+    // Ghi 1 cặp dòng Chuẩn/Xác nhận cho 1 đại lượng. nhan='' (section 1 dòng, không có cột nhãn riêng, ids lấp đầy
+    // cột 1..7, cột 0 chỉ ghi "Chuẩn"/"QC xác nhận") hoặc nhan='Áp suất (bar)' (section nhiều đại lượng, cột 0 là
+    // tên đại lượng + "– Chuẩn"/"– Xác nhận", ids lấp cột 1..số lượng cấp).
+    function capGiaTri(row, nhan, ids) {
+        dong([nhan ? `${nhan} — Chuẩn` : 'Chuẩn'].concat(ids.map(pid => C(row, pid))));
+        dong([nhan ? '↳ QC xác nhận' : 'QC xác nhận'].concat(ids.map(pid => V(row, pid))));
+        toNg(row, ids, 1);
+    }
     rows.forEach((row, idx) => {
         if (idx > 0) { dong([]); dong([]); }
         dong([`HT-Z-QR-08 · ${row.May || ''} · ${row.Ca || ''} · ${row.Ngay || ''} · Khuôn: ${row.MaKhuon || ''} · Kết quả: ${row.KetQua || ''}`]);
         merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
         cellStyles.push({ pos: { r: hang(), c: 0 }, s: { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: row.KetQua === 'NG' ? 'FFCDD2' : 'D9F2D9' } } } });
 
-        hangNhan(['Mã SP', 'Tên SP', 'Loại nhựa', 'Màu', 'Số cavity', 'Người kiểm', 'Loại kiểm']);
-        dong([row.MaSP, row.TenSP, row.Nhua, row.Mau, row.Cavity, row.NguoiKiem, row.Loai]);
+        hangNhan(['', 'Mã SP', 'Tên SP', 'Loại nhựa', 'Màu', 'Số cavity', 'Người kiểm', 'Loại kiểm']);
+        dong(['', row.MaSP, row.TenSP, row.Nhua, row.Mau, row.Cavity, row.NguoiKiem, row.Loai]);
 
         dong([]);
         tieuDeNhom('1. Nhiệt độ nòng (°C)  — dung sai ±3°C (Dầu TL ±5°C)');
-        hangNhan(['Vòi phun', 'Vùng 1', 'Vùng 2', 'Vùng 3', 'Vùng 4', 'Cổ phễu', 'Dầu TL']);
-        dong([V(row, 'nh_voi'), V(row, 'nh_v1'), V(row, 'nh_v2'), V(row, 'nh_v3'), V(row, 'nh_v4'), V(row, 'nh_cophieu'), V(row, 'nh_dau')]);
-        toNg(row, ['nh_voi', 'nh_v1', 'nh_v2', 'nh_v3', 'nh_v4', 'nh_cophieu', 'nh_dau'], 0);
+        hangNhan(['', 'Vòi phun', 'Vùng 1', 'Vùng 2', 'Vùng 3', 'Vùng 4', 'Cổ phễu', 'Dầu TL']);
+        capGiaTri(row, '', ['nh_voi', 'nh_v1', 'nh_v2', 'nh_v3', 'nh_v4', 'nh_cophieu', 'nh_dau']);
 
         dong([]);
         tieuDeNhom('Nhiệt khuôn · Sấy nhựa · Pha phế');
-        hangNhan(['Khuôn cố định', 'Khuôn di động', 'Nhiệt sấy', 'T.gian sấy', 'Pha phế %', '', '']);
-        dong([V(row, 'kh_codinh'), V(row, 'kh_didong'), V(row, 'say_nhiet'), V(row, 'say_tg'), V(row, 'pha_xay'), '', '']);
-        toNg(row, ['kh_codinh', 'kh_didong', 'say_nhiet', 'say_tg', 'pha_xay'], 0);
+        hangNhan(['', 'Khuôn cố định', 'Khuôn di động', 'Nhiệt sấy', 'T.gian sấy', 'Pha phế %', '', '']);
+        capGiaTri(row, '', ['kh_codinh', 'kh_didong', 'say_nhiet', 'say_tg', 'pha_xay']);
 
         dong([]);
         tieuDeNhom('2. Bắn keo (Injection)  — dung sai ±10%');
-        hangNhan(['', 'Cấp 1', 'Cấp 2', 'Cấp 3', 'Cấp 4', '', '']);
-        dong(['Áp suất (bar)', V(row, 'bk_ap1'), V(row, 'bk_ap2'), V(row, 'bk_ap3'), V(row, 'bk_ap4'), '', '']);
-        toNg(row, [null, 'bk_ap1', 'bk_ap2', 'bk_ap3', 'bk_ap4'], 0);
-        dong(['Tốc độ (%)', V(row, 'bk_td1'), V(row, 'bk_td2'), V(row, 'bk_td3'), V(row, 'bk_td4'), '', '']);
-        toNg(row, [null, 'bk_td1', 'bk_td2', 'bk_td3', 'bk_td4'], 0);
-        dong(['Vị trí (mm)', V(row, 'bk_vt1'), V(row, 'bk_vt2'), V(row, 'bk_vt3'), V(row, 'bk_vt4'), '', '']);
-        toNg(row, [null, 'bk_vt1', 'bk_vt2', 'bk_vt3', 'bk_vt4'], 0);
+        hangNhan(['', '', 'Cấp 1', 'Cấp 2', 'Cấp 3', 'Cấp 4', '', '']);
+        capGiaTri(row, 'Áp suất (bar)', ['bk_ap1', 'bk_ap2', 'bk_ap3', 'bk_ap4']);
+        capGiaTri(row, 'Tốc độ (%)', ['bk_td1', 'bk_td2', 'bk_td3', 'bk_td4']);
+        capGiaTri(row, 'Vị trí (mm)', ['bk_vt1', 'bk_vt2', 'bk_vt3', 'bk_vt4']);
 
         dong([]);
         tieuDeNhom('Bảo áp (Holding)  — dung sai ±10%');
-        hangNhan(['', 'Bảo áp 1', 'Bảo áp 2', '', '', '', '']);
-        dong(['Áp suất (bar)', V(row, 'ba_ap1'), V(row, 'ba_ap2'), '', '', '', '']);
-        toNg(row, [null, 'ba_ap1', 'ba_ap2'], 0);
-        dong(['Tốc độ (%)', V(row, 'ba_td1'), V(row, 'ba_td2'), '', '', '', '']);
-        toNg(row, [null, 'ba_td1', 'ba_td2'], 0);
-        dong(['Thời gian (s)', V(row, 'ba_tg1'), V(row, 'ba_tg2'), '', '', '', '']);
-        toNg(row, [null, 'ba_tg1', 'ba_tg2'], 0);
+        hangNhan(['', '', 'Bảo áp 1', 'Bảo áp 2', '', '', '', '']);
+        capGiaTri(row, 'Áp suất (bar)', ['ba_ap1', 'ba_ap2']);
+        capGiaTri(row, 'Tốc độ (%)', ['ba_td1', 'ba_td2']);
+        capGiaTri(row, 'Thời gian (s)', ['ba_tg1', 'ba_tg2']);
 
         dong([]);
         tieuDeNhom('Lấy nhựa · Hút lùi  — dung sai ±10%');
-        hangNhan(['', 'Lấy 1', 'Lấy 2', 'Hút lùi', '', '', '']);
-        dong(['Áp lực lấy nhựa (bar)', V(row, 'ln_al1'), V(row, 'ln_al2'), '', '', '', '']);
-        toNg(row, [null, 'ln_al1', 'ln_al2'], 0);
-        dong(['Áp suất lưng (bar)', V(row, 'ln_ap1'), V(row, 'ln_ap2'), V(row, 'hl_ap'), '', '', '']);
-        toNg(row, [null, 'ln_ap1', 'ln_ap2', 'hl_ap'], 0);
-        dong(['Tốc độ (%)', V(row, 'ln_td1'), V(row, 'ln_td2'), V(row, 'hl_td'), '', '', '']);
-        toNg(row, [null, 'ln_td1', 'ln_td2', 'hl_td'], 0);
-        dong(['Vị trí (mm)', V(row, 'ln_vt1'), V(row, 'ln_vt2'), V(row, 'hl_vt'), '', '', '']);
-        toNg(row, [null, 'ln_vt1', 'ln_vt2', 'hl_vt'], 0);
+        hangNhan(['', '', 'Lấy 1', 'Lấy 2', 'Hút lùi', '', '', '']);
+        capGiaTri(row, 'Áp lực lấy nhựa (bar)', ['ln_al1', 'ln_al2', '']);
+        capGiaTri(row, 'Áp suất lưng (bar)', ['ln_ap1', 'ln_ap2', 'hl_ap']);
+        capGiaTri(row, 'Tốc độ (%)', ['ln_td1', 'ln_td2', 'hl_td']);
+        capGiaTri(row, 'Vị trí (mm)', ['ln_vt1', 'ln_vt2', 'hl_vt']);
 
         dong([]);
         tieuDeNhom('V/P · Chu kỳ · Trọng lượng  — △ = QC bắt buộc đo; Chu kỳ dung sai ±3s');
-        hangNhan(['Vị trí V/P (mm)', 'T.gian bắn△ (s)', 'Đệm keo△ (mm)', 'Làm mát (s)', 'Chu kỳ△ (s)', 'TL SP△ (g)', 'Lực kẹp (Tấn)']);
-        dong([V(row, 'vp_vt'), V(row, 'vp_tgban'), V(row, 'vp_dem'), V(row, 'ck_lammat'), V(row, 'ck_chuky'), V(row, 'tl_sp'), V(row, 'ck_luckep')]);
-        toNg(row, ['vp_vt', 'vp_tgban', 'vp_dem', 'ck_lammat', 'ck_chuky', 'tl_sp', 'ck_luckep'], 0);
+        hangNhan(['', 'Vị trí V/P (mm)', 'T.gian bắn△ (s)', 'Đệm keo△ (mm)', 'Làm mát (s)', 'Chu kỳ△ (s)', 'TL SP△ (g)', 'Lực kẹp (Tấn)']);
+        capGiaTri(row, '', ['vp_vt', 'vp_tgban', 'vp_dem', 'ck_lammat', 'ck_chuky', 'tl_sp', 'ck_luckep']);
 
         if (row.GhiChu) {
             dong([]);
@@ -1277,7 +1280,7 @@ function dkXayAoaBieuChuan(rows) {
             merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
         }
     });
-    return { aoa, merges, cols: Array(SO_COT).fill({ wch: 15 }), cellStyles };
+    return { aoa, merges, cols: Array(SO_COT).fill({ wch: 14 }), cellStyles };
 }
 
 // Tách riêng phần LẤY DỮ LIỆU của HT-Z-QR-08 (không hỏi khoảng ngày, không xuất file) để Tab "Xuất báo cáo"
@@ -1286,20 +1289,37 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
     let locNhap = (locNhapRaw || '').toLowerCase();
     let thongSo = dkDanhSachThongSo();
     let rows = [];
+    // Bản CHUẨN (qc_dk_ep_chuan_v1) đọc qua biến toàn cục dkChuan — nhưng biến này CHỈ được nạp khi QC đã MỞ Tab 6
+    // ít nhất 1 lần trong phiên (xem dkKhoiDong() — gắn listener on('value') khi tab kích hoạt). Nếu xuất từ Tab 10
+    // "Xuất báo cáo" mà chưa từng mở Tab 6, dkChuan vẫn rỗng {} -> mất hết giá trị chuẩn dù có trong Firebase. Nên
+    // đọc trực tiếp (1 lần, có cache theo moldKey) thay vì chỉ trông chờ dkChuan — đảm bảo đúng dữ liệu bất kể Tab 6
+    // đã mở hay chưa (lỗi thực tế người dùng báo 15/12/2026: thông số chuẩn không có trong file xuất).
+    let chuanCache = {};
+    async function layChuan(moldKey) {
+        if (chuanCache[moldKey] !== undefined) return chuanCache[moldKey];
+        let v = dkChuan[moldKey];
+        if (v === undefined) {
+            try { let snap = await db.ref(`${DK_PATH_CHUAN}/${moldKey}`).once('value'); v = snap.val(); }
+            catch (e) { console.warn('Lỗi đọc bản chuẩn', moldKey, e); v = null; }
+        }
+        chuanCache[moldKey] = v || null;
+        return chuanCache[moldKey];
+    }
     let d = new Date(tuNgay + 'T00:00:00'), end = new Date(denNgay + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {
         let ngay = dkISO(d), dayCheck = {};
         try { let snap = await db.ref(`${DK_PATH_CHECK}/${ngay}`).once('value'); dayCheck = snap.val() || {}; } catch (e) { console.warn('Lỗi đọc Tab 6 ngày', ngay, e); }
-        Object.keys(dayCheck).forEach(mcaKey => {
+        for (let mcaKey of Object.keys(dayCheck)) {
             let molds = dayCheck[mcaKey] || {};
-            Object.keys(molds).forEach(moldKey => {
+            for (let moldKey of Object.keys(molds)) {
                 let r = molds[moldKey];
-                if (!r || !r.moldId) return;
-                let std = (dkChuan[moldKey] && dkChuan[moldKey][`M${r.may}`]) || {};
+                if (!r || !r.moldId) continue;
+                let chuanKhuon = (await layChuan(moldKey)) || {};
+                let std = chuanKhuon[`M${r.may}`] || {};
                 let info = std.info || {};
                 if (locNhap) {
                     let hay = `${r.moldId || ''} ${info.maSP || ''} ${info.tenSP || ''}`.toLowerCase();
-                    if (!hay.includes(locNhap)) return;
+                    if (!hay.includes(locNhap)) continue;
                 }
                 let row = {
                     Ngay: ngay, May: qcTenMayDu(r.may), Ca: r.ca || '', MaKhuon: r.moldId || '',
@@ -1308,10 +1328,16 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || '',
                     NG_ds: Array.isArray(r.ng) ? r.ng.join(',') : ''   // danh sách id thông số NG (ngoài dung sai) — dùng để tô đỏ ô trong sheet lưới BieuMauGoc
                 };
-                thongSo.forEach(p => { row[`TS_${p.id}`] = (r.vals && r.vals[p.id] !== undefined) ? r.vals[p.id] : ''; });
+                thongSo.forEach(p => {
+                    row[`TS_${p.id}`] = (r.vals && r.vals[p.id] !== undefined) ? r.vals[p.id] : '';
+                    // Giá trị CHUẨN (bản điều kiện ép chuẩn theo khuôn + máy) — khác với TS_ (giá trị QC xác nhận
+                    // từng ca, thường chỉ có ở các thông số được đánh dấu "QC KIỂM", phần lớn thông số còn lại KHÔNG
+                    // được QC đo lại mỗi ca nên TS_ để trống là ĐÚNG, không phải lỗi — xem ghi chú trên dkXayAoaBieuChuan()).
+                    row[`CHUAN_${p.id}`] = (std.ts && std.ts[p.id] && std.ts[p.id].c !== undefined) ? std.ts[p.id].c : '';
+                });
                 rows.push(row);
-            });
-        });
+            }
+        }
         d.setDate(d.getDate() + 1); dem++;
     }
     // Sheet 1 (chính, mở ra trước) — tóm tắt đúng 12 cột theo mẫu khách yêu cầu
@@ -1324,7 +1350,12 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
     let baseCols = tomTatCols.concat([
         { key: 'Email', label: 'Tài khoản', wch: 20 }, { key: 'ThoiGian', label: 'Thời gian', wch: 17 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
     ]);
-    let tsCols = thongSo.map(p => ({ key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten}${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 11 }));
+    // Mỗi thông số 2 cột liền nhau: Chuẩn (từ bản điều kiện ép chuẩn) rồi QC xác nhận (giá trị thực tế ca đó, có
+    // thể để trống nếu thông số không thuộc danh sách "QC KIỂM" của khuôn này — xem ghi chú ở dkLayDuLieuXuat()).
+    let tsCols = thongSo.flatMap(p => [
+        { key: `CHUAN_${p.id}`, label: `${p.nhom}: ${p.ten} — Chuẩn${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 10 },
+        { key: `TS_${p.id}`, label: `${p.nhom}: ${p.ten} — Xác nhận${p.dv ? ' (' + p.dv + ')' : ''}`, wch: 10 }
+    ]);
     // Sheet 3 (lưới thô) — mỗi lần xác nhận = 1 khối, trình bày đúng dạng bảng/nhóm của biểu giấy gốc HT-Z-QR-08
     // (vùng/cấp = cột, 1 dòng giá trị QC đã xác nhận), thay cho cách liệt kê phẳng như sheet ChiTietThongSo —
     // theo yêu cầu đối chiếu 2026-12-15 (xem dkXayAoaBieuChuan() ở trên).
