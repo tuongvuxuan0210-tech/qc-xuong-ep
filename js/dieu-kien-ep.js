@@ -1194,22 +1194,35 @@ function dkDanhSachThongSo() {
 // trong row.NG_ds, xem dkLayDuLieuXuat) được tô đỏ để dễ thấy. Dùng chung hạ tầng mxXayDungSheetTho() trong
 // js/export-chuan.js (cfg.aoa/merges/cols/cellStyles thay cho cfg.columns/rows thông thường).
 // LƯU Ý QUAN TRỌNG khi đọc sheet này: mỗi thông số có 2 dòng — "Chuẩn" (lấy từ Bản điều kiện ép CHUẨN theo
-// khuôn+máy, mục 5 Tab 6 — giá trị kỹ thuật thiết lập 1 lần cho khuôn đó) và "QC xác nhận" (giá trị QC đo/ xác
-// nhận thực tế CA này). Dòng "QC xác nhận" chỉ có số ở các thông số được đánh dấu "QC KIỂM" khi tạo bản chuẩn cho
-// khuôn đó — các thông số còn lại để trống là ĐÚNG (không phải lỗi phần mềm): KHÔNG phải cứ máy nào khuôn nào QC
-// cũng đo lại toàn bộ ~49 thông số mỗi ca, chỉ đo các mục được chọn "QC KIỂM" lúc thiết lập chuẩn. Nếu 1 khuôn mà
-// cột "QC xác nhận" trống gần hết, nghĩa là lúc lập bản chuẩn cho khuôn đó rất ít mục được tick "QC KIỂM" — muốn
-// QC đo nhiều thông số hơn thì vào Tab 6 mục 5 (Bản điều kiện ép CHUẨN) tick thêm ô "QC KIỂM" cho khuôn đó.
+// khuôn+máy, mục 5 Tab 6 — giá trị kỹ thuật thiết lập 1 lần cho khuôn đó) và "QC xác nhận" (giá trị QC đã đo/xác
+// nhận thực tế ca này — NẾU CÓ). Theo yêu cầu người dùng 15/12/2026, dòng "QC xác nhận" KHÔNG để trống nữa: thông
+// số nào QC chưa thực đo riêng ca này (vì lúc xác nhận chưa được tick "QC KIỂM", hoặc chỉ là tham khảo) thì LẤY TẠM
+// giá trị Chuẩn hiện tại điền vào, và được TÔ CHỮ NGHIÊNG MÀU XÁM để phân biệt với số QC thực đo (chữ thường, đen/đỏ
+// nếu NG) — tránh hiểu lầm số nghiêng-xám là đã đo thật. Muốn ô "QC xác nhận" của 1 thông số có số THỰC ĐO (không
+// còn nghiêng-xám) thì vào Tab 6 mục 5 tick "QC KIỂM" cho thông số đó (phải có số Chuẩn trước), rồi xác nhận lại ca
+// đó (nút "✅ Đạt theo chuẩn" + "💾 Lưu xác nhận") — xem thêm ghi chú tại dkLayDuLieuXuat().
 function dkXayAoaBieuChuan(rows) {
     const SO_COT = 8; // cột 0 = nhãn dòng (tên đại lượng / "Chuẩn" · "QC xác nhận"); cột 1-7 = dữ liệu (vùng/cấp)
     let aoa = [], merges = [], cellStyles = [];
     function dong(cells) { aoa.push((cells || []).concat(Array(Math.max(0, SO_COT - (cells || []).length)).fill(''))); }
     function hang() { return aoa.length - 1; }
-    function V(row, pid) { let v = row[`TS_${pid}`]; return (v === undefined || v === null) ? '' : v; }
+    function V(row, pid) { let v = row[`TS_${pid}`]; return (v === undefined || v === null || v === '') ? '' : v; }
     function C(row, pid) { let v = row[`CHUAN_${pid}`]; return (v === undefined || v === null) ? '' : v; }
+    // Giá trị hiện ở dòng "QC xác nhận": ưu tiên số QC đã đo/xác nhận thực tế ca đó (V); nếu KHÔNG có (thông số
+    // chưa được tick "QC KIỂM" lúc xác nhận ca này, hoặc QC chưa đo lại) thì LẤY TẠM giá trị Chuẩn thay vì để trống
+    // — theo yêu cầu người dùng 15/12/2026 ("không để trống"). suyRa=true đánh dấu đây là số suy ra theo chuẩn,
+    // KHÔNG PHẢI số QC đã thực đo ca này, để tô màu khác phân biệt (tránh hiểu lầm là đã đo thật).
+    function VX(row, pid) {
+        let v = V(row, pid);
+        if (v !== '') return { val: v, suyRa: false };
+        return { val: C(row, pid), suyRa: true };
+    }
     function laNg(row, pid) { return !!pid && String(row.NG_ds || '').split(',').includes(pid); }
     function toNg(row, ids, offset) {
-        ids.forEach((pid, i) => { if (laNg(row, pid)) cellStyles.push({ pos: { r: hang(), c: offset + i }, s: { font: { bold: true, color: { rgb: 'B71C1C' } }, fill: { fgColor: { rgb: 'FFCDD2' } } } }); });
+        ids.forEach((pid, i) => {
+            if (laNg(row, pid)) { cellStyles.push({ pos: { r: hang(), c: offset + i }, s: { font: { bold: true, color: { rgb: 'B71C1C' } }, fill: { fgColor: { rgb: 'FFCDD2' } } } }); return; }
+            if (VX(row, pid).suyRa && VX(row, pid).val !== '') cellStyles.push({ pos: { r: hang(), c: offset + i }, s: { font: { italic: true, color: { rgb: '888888' } } } });
+        });
     }
     function tieuDeNhom(text) {
         dong([text]);
@@ -1225,7 +1238,7 @@ function dkXayAoaBieuChuan(rows) {
     // tên đại lượng + "– Chuẩn"/"– Xác nhận", ids lấp cột 1..số lượng cấp).
     function capGiaTri(row, nhan, ids) {
         dong([nhan ? `${nhan} — Chuẩn` : 'Chuẩn'].concat(ids.map(pid => C(row, pid))));
-        dong([nhan ? '↳ QC xác nhận' : 'QC xác nhận'].concat(ids.map(pid => V(row, pid))));
+        dong([nhan ? '↳ QC xác nhận' : 'QC xác nhận'].concat(ids.map(pid => VX(row, pid).val)));
         toNg(row, ids, 1);
     }
     rows.forEach((row, idx) => {
