@@ -222,6 +222,16 @@ function mxXayDungSheet(maBieu, td, sheetConf, tuNgay, denNgay) {
         let cell = ws[XLSX.utils.encode_cell({ r: headerRowIdx, c: i })];
         if (cell) cell.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0369A1' } }, alignment: { horizontal: 'center', wrapText: true } };
     });
+    // Hyperlink thật trong ô (vd cột "Ảnh N") — sheetConf.hyperlinks: [{r: chỉ số dòng dữ liệu (0-based, không tính header), c: chỉ số cột (0-based), url, tooltip}]
+    // SheetJS Community không nhúng được ảnh thật vào ô, nhưng gán .l (hyperlink) thì mở được link gốc (vd ảnh trên Google Drive) chỉ bằng 1 click.
+    (sheetConf.hyperlinks || []).forEach(h => {
+        if (!h || !h.url) return;
+        let ref = XLSX.utils.encode_cell({ r: headerRowIdx + 1 + h.r, c: h.c });
+        let cell = ws[ref];
+        if (!cell) return;
+        cell.l = { Target: h.url, Tooltip: h.tooltip || 'Xem ảnh' };
+        cell.s = Object.assign({}, cell.s, { font: Object.assign({}, (cell.s || {}).font, { color: { rgb: '0563C1' }, underline: true } ) });
+    });
     ws['!cols'] = columns.map(c => ({ wch: c.wch || 14 }));
     ws['!rows'] = [{ hpt: 22 }];
     return ws;
@@ -259,7 +269,7 @@ async function mxDongGoiExcel(cfg) {
     let { maBieu, tuNgay, denNgay } = cfg;
     let danhSachSheet = cfg.sheets && cfg.sheets.length
         ? cfg.sheets
-        : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem }];
+        : [{ sheetName: cfg.sheetName || maBieu, columns: cfg.columns, rows: cfg.rows, ghiChuThem: cfg.ghiChuThem, hyperlinks: cfg.hyperlinks }];
     let coND = s => (s.rows && s.rows.length) || (s.aoa && s.aoa.length);
     let coDuLieu = danhSachSheet.some(coND);
     if (!coDuLieu) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }

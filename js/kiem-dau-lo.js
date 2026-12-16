@@ -1018,6 +1018,7 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
     let maHangLoc = (maHangLocRaw || '').toLowerCase();
     let loLoc = (loLocRaw || '').toLowerCase();
     let rows = [];
+    let rowAnh = []; // song song với rows — mỗi phần tử là mảng {url,label} ảnh (NG theo từng mục + "Ảnh chung") của đúng dòng đó
     let d = new Date(tu + 'T00:00:00'), end = new Date(toi + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {
         let ngay = dkISO(d), ds = {};
@@ -1037,6 +1038,8 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                     MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
                     QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || ''
                 });
+                // Ảnh đính kèm (NG theo từng mục kiểm + "Ảnh chung" không gắn mục nào) — (qc.anh || []), xem faiTaiAnhLen().
+                rowAnh.push((qc.anh || []).filter(a => a && a.url).map(a => ({ url: a.url, label: faiTenMuc(a.muc) })));
             });
         d.setDate(d.getDate() + 1); dem++;
     }
@@ -1048,7 +1051,25 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
         { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
         { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
     ];
-    return { columns, rows };
+    // Cột ảnh động "Ảnh 1".."Ảnh N" — chỉ thêm khi có ít nhất 1 phiếu có ảnh (giữ nguyên mẫu cũ khi chưa ai đính ảnh).
+    // Tối đa 6 ảnh/dòng (đủ dùng: mỗi mục kiểm chụp tối đa 4 ảnh, hiếm khi NG nhiều mục cùng lúc) — ảnh dư 6 sẽ không
+    // lên cột nhưng vẫn còn nguyên trong Firebase (không mất dữ liệu), chỉ không hiện lên Excel.
+    const SO_ANH_TOI_DA = 6;
+    let maxAnh = Math.min(SO_ANH_TOI_DA, rowAnh.reduce((m, a) => Math.max(m, a.length), 0));
+    let hyperlinks = [];
+    if (maxAnh > 0) {
+        let baseCol = columns.length;
+        for (let j = 0; j < maxAnh; j++) columns.push({ key: 'Anh' + (j + 1), label: `📷 Ảnh ${j + 1}`, wch: 16 });
+        rows.forEach((row, i) => {
+            let anhs = rowAnh[i] || [];
+            for (let j = 0; j < maxAnh; j++) {
+                let a = anhs[j];
+                row['Anh' + (j + 1)] = a ? a.label : '';
+                if (a) hyperlinks.push({ r: i, c: baseCol + j, url: a.url, tooltip: a.label });
+            }
+        });
+    }
+    return { columns, rows, hyperlinks };
 }
 async function faiXuatExcel() {
     if (typeof XLSX === 'undefined') { alert('Chưa tải được thư viện Excel.'); return; }
