@@ -55,6 +55,11 @@
                     catch (e) { dayData = {}; }
                 }
                 dayData = dayData || {};
+                // Mattel 17/12: chữ ký Chủ quản QC / SX xem xét biểu 2h theo ca + xưởng (chỉ xưởng áp dụng phê duyệt)
+                let kyCa = {};
+                if (isConnected && db && typeof PD_PATH !== 'undefined') {
+                    try { kyCa = (await db.ref(`${PD_PATH}/bm03/${date}`).once('value')).val() || {}; } catch (e) { kyCa = {}; }
+                }
                 for (let m of qcDsMay('ALL')) {
                     ['Ca Ngày', 'Ca Đêm'].forEach(shift => {
                         let shiftInspector = getShiftInspector(dayData, shift, m);
@@ -65,7 +70,10 @@
                             if (!r) return; // bỏ ô chưa từng nhập khi xuất hồ sơ lưu trữ
                             if (maKhuonLoc && !String(r.moldId || '').toLowerCase().includes(maKhuonLoc)) return;
                             let xFactor = m <= 10 ? 'Xưởng 2' : 'Xưởng 1';
+                            let ky = kyCa[`${shift.includes('Đêm') ? 'Dem' : 'Ngay'}_${m <= 10 ? 'X2' : 'X1'}`] || {};
+                            let kyT = k => (k && typeof pdKyText === 'function') ? pdKyText(k) : '';
                             rows.push({
+                                _m: m, CQ_QC: kyT(ky.QC), CQ_SX: kyT(ky.SX),
                                 Ngay: date, PhanXuong: xFactor, May: qcTenMay(m), Ca: shift,
                                 KhungGio: `${slot} (${getSlotRangeText(slot)})`, QC: shiftInspector, MaKhuon: r.moldId || '',
                                 MauSac: r.colorCheck || 'OK', NgoaiQuan: r.visual || 'OK', KichThuoc: r.dimension || 'OK', LapRap: r.mechanical || 'OK',
@@ -82,7 +90,8 @@
                 { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'KhungGio', label: 'Khung giờ', wch: 16 }, { key: 'QC', label: 'QC ca', wch: 14 },
                 { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 },
                 { key: 'KichThuoc', label: 'Kích thước', wch: 10 }, { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'SLKiem', label: 'SL kiểm', wch: 9 },
-                { key: 'SLLoi', label: 'SL lỗi', wch: 9 }, { key: 'SLDat', label: 'SL đạt', wch: 9 }, { key: 'DanhGia', label: 'Đánh giá', wch: 9 }, { key: 'GhiChu', label: 'Ghi chú', wch: 28 }
+                { key: 'SLLoi', label: 'SL lỗi', wch: 9 }, { key: 'SLDat', label: 'SL đạt', wch: 9 }, { key: 'DanhGia', label: 'Đánh giá', wch: 9 }, { key: 'GhiChu', label: 'Ghi chú', wch: 28 },
+                { key: 'CQ_QC', label: 'Chủ quản QC xem xét', wch: 24 }, { key: 'CQ_SX', label: 'Chủ quản SX xem xét', wch: 24 }
             ];
             return { columns, rows };
         }

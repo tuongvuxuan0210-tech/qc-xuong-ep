@@ -126,7 +126,7 @@ function pdDsViec() {
         Object.keys(o.fai || {}).forEach(id => {
             let r = o.fai[id];
             if (!r || r.daXoa || r.trangThai !== 'dat' || !r.may) return;
-            ds.push({ loai: 'FAI', date, id, ca: r.ca, m: parseInt(r.may), mold: r.moldId || '', duyet: r.duyet || {},
+            ds.push({ loai: 'FAI', rec: r, date, id, ca: r.ca, m: parseInt(r.may), mold: r.moldId || '', duyet: r.duyet || {},
                 qc: (r.qc && r.qc.nguoiKiem) || '', luc: (r.qc && r.qc.kiemLuc) || r.taoLuc || 0, kq: 'ĐẠT',
                 moTa: `${r.soPhieu || ''} · ${(r.sx && (r.sx.tenSP || r.sx.maSP)) || ''}` });
         });
@@ -135,7 +135,7 @@ function pdDsViec() {
             Object.keys(grp).forEach(mk => {
                 let r = grp[mk];
                 if (!r || !r.may) return;
-                ds.push({ loai: 'DK', date, khoa: k, moldKey: mk, ca: r.ca, m: parseInt(r.may), mold: r.moldId || mk, duyet: r.duyet || {},
+                ds.push({ loai: 'DK', rec: r, date, khoa: k, moldKey: mk, ca: r.ca, m: parseInt(r.may), mold: r.moldId || mk, duyet: r.duyet || {},
                     qc: r.by || '', luc: r.at ? new Date(r.at).getTime() : 0, kq: r.kq || '',
                     moTa: `${r.loai === 'doi_khuon' ? 'Đổi khuôn' : 'Đầu ca'}${(r.ng || []).length ? ' · ' + r.ng.length + ' thông số NG' : ''}${r.note ? ' · ' + r.note : ''}` });
             });
@@ -163,7 +163,7 @@ function pdLyDoChuaDuocSX(date, m, ca, mold) {
 }
 // { duoc, thieu: [...] } – dùng cả cho bảng trạng thái
 function pdTrangThaiSX(date, m, ca, mold) {
-    let thieu = [];
+    let thieu = [], viecQC = [];   // viecQC: phần QC chưa làm xong -> chưa có gì để chủ quản duyệt
     // BM-QC-02: chỉ khi có phiếu hàng đầu tiên cho khuôn này trong ca (lên khuôn / đổi màu / chạy lại)
     let p = typeof faiPhieuMoiNhat === 'function' ? faiPhieuMoiNhat(date, m, ca, mold) : null;
     if (!p && pdNgay[date] && pdNgay[date].fai) {
@@ -172,7 +172,8 @@ function pdTrangThaiSX(date, m, ca, mold) {
         ds.sort((a, b) => (b.taoLuc || 0) - (a.taoLuc || 0)); p = ds[0] || null;
     }
     if (p && !(p.trangThai === 'cho' && p.chuaChay)) {
-        if (p.trangThai !== 'dat') thieu.push('Hàng đầu tiên chưa ĐẠT');
+        if (p.trangThai === 'khong_dat') { thieu.push('Hàng đầu tiên KHÔNG ĐẠT – chỉnh máy, QC kiểm lại'); viecQC.push({ loai: 'FAI', id: p.id }); }
+        else if (p.trangThai !== 'dat') { thieu.push('Hàng đầu tiên: QC chưa kiểm (Tab 1)'); viecQC.push({ loai: 'FAI', id: p.id }); }
         else thieu.push(...pdThieuKy(p.duyet, 'Hàng đầu tiên'));
     }
     // HT-Z-QR-08: khuôn có bản chuẩn thì phải có QC xác nhận + 2 duyệt
@@ -180,10 +181,10 @@ function pdTrangThaiSX(date, m, ca, mold) {
     if (coChuan) {
         let k = `M${parseInt(m)}_${ca}`, mk = getSafeFirebaseKey(mold);
         let chk = (((pdNgay[date] || {}).dk || {})[k] || {})[mk] || (typeof dkLayCheck === 'function' ? dkLayCheck(date, m, ca, mold) : null);
-        if (!chk) thieu.push('Điều kiện ép chưa QC xác nhận');
+        if (!chk) { thieu.push('Điều kiện ép: QC chưa xác nhận (Tab 4)'); viecQC.push({ loai: 'DK' }); }
         else thieu.push(...pdThieuKy(chk.duyet, 'Điều kiện ép'));
     }
-    return { duoc: !thieu.length, thieu };
+    return { duoc: !thieu.length, thieu, viecQC };
 }
 function pdThieuKy(duyet, ten) {
     let out = [];
@@ -266,9 +267,12 @@ function pdVeThanh() {
         el = document.createElement('div');
         el.id = 'pdThanh';
         el.className = 'd-flex flex-wrap align-items-center gap-2 mb-2 p-2 rounded-3';
-        el.style.cssText = 'border:2px solid #f59e0b; background:rgba(245,158,11,.10); cursor:pointer;';
+        el.style.cssText = 'border:2px solid #f59e0b; background:rgba(245,158,11,.10); color:#fde68a; cursor:pointer;';
         el.onclick = () => pdMoBang();
-        tabs.parentNode.insertBefore(el, tabs);
+        // 17/12: #mainAppContent là flex hàng ngang (cột tab bên trái + nội dung) -> đặt thanh NGOÀI khối đó, nằm trên cùng,
+        // không chen thành 1 cột thứ 3 làm bóp nhỏ cột tab / nội dung (lỗi bản đầu)
+        let khung = document.getElementById('mainAppContent') || tabs.parentNode;
+        khung.parentNode.insertBefore(el, khung);
     }
     let ds = pdDsViec().filter(pdChoDuyet);
     let dem = l => ds.filter(v => v.loai === l).length;
@@ -294,7 +298,7 @@ function pdBangSX() {
         if (!mold) return;
         if (typeof faiDangChoChay === 'function' && faiDangChoChay(ht.date, m, ht.ca, mold)) return;
         let tt = pdTrangThaiSX(ht.date, m, ht.ca, mold);
-        out.push({ m, mold, date: ht.date, ca: ht.ca, duoc: tt.duoc, thieu: tt.thieu });
+        out.push({ m, mold, date: ht.date, ca: ht.ca, duoc: tt.duoc, thieu: tt.thieu, viecQC: tt.viecQC });
     });
     return out;
 }
@@ -320,24 +324,32 @@ function pdVeBang() {
     let coNguoi = pdNguoiDs().length > 0;
     let kyCot = v => pdKhoiChuKy(v.duyet, { nho: true, kiem: v.loai === 'H2' ? undefined : { ten: v.qc, luc: v.luc } }) +
         ['QC', 'SX'].map(vt => v.duyet && v.duyet[vt] && v.duyet[vt].yKien ? `<div class="small fst-italic opacity-75">${vt === 'QC' ? 'CQ QC' : 'CQ SX'}: ${escapeHtml(v.duyet[vt].yKien)}</div>` : '').join('');
-    let dong = ds.map(v => {
+    let dong = ds.map((v, iv) => {
         let x = v.loai === 'H2' ? { date: v.date, ca: v.ca, xuong: v.xuong, khoa: v.khoa }
             : v.loai === 'FAI' ? { date: v.date, id: v.id, ca: v.ca, m: v.m, mold: v.mold }
             : { date: v.date, ca: v.ca, m: v.m, mold: v.mold };
         let arg = JSON.stringify(Object.assign({ loai: v.loai }, x)).replace(/'/g, '&#39;');
         let xem = v.loai === 'FAI' ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('FAI','${v.date}','${v.id}')">👁️</button>`
             : v.loai === 'DK' ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('DK','${v.date}','${escapeHtml(v.ca)}',${v.m})">👁️</button>` : '';
-        let kqHtml = v.loai === 'H2' ? (v.dangChay ? '<span class="small opacity-75">ca đang chạy</span>' : '')
-            : `<span class="badge ${v.kq === 'NG' ? 'bg-danger' : 'bg-success'}">${v.kq === 'NG' ? '❌ NG' : '✅ ' + escapeHtml(v.kq || 'OK')}</span>`;
+        let soAnh = v.loai === 'FAI' ? ((v.rec && v.rec.qc && v.rec.qc.anh) || []).length : 0;
+        let kqHtml = (v.loai === 'H2' ? (v.dangChay ? '<span class="small opacity-75">ca đang chạy</span>' : '')
+            : `<span class="badge ${v.kq === 'NG' ? 'bg-danger' : 'bg-success'}">${v.kq === 'NG' ? '❌ NG' : '✅ ' + escapeHtml(v.kq || 'OK')}</span>`)
+            + `<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-info py-0 px-2" style="font-size:11px;" onclick="pdMoNoiDung(${iv}, this)">📋 Nội dung kiểm${soAnh ? ` · 📷${soAnh}` : ''}</button></div>`;
         return `<tr class="${pdCoTuChoi(v.duyet) ? 'table-danger' : ''}">
             <td class="small fw-bold text-nowrap">${PD_LOAI[v.loai].ma}<br><span class="fw-normal opacity-75">${PD_LOAI[v.loai].ten}</span></td>
             <td class="small text-nowrap">${dkNgayNgan(v.date)}<br>${escapeHtml(v.ca || '')}</td>
             <td class="fw-bold">${v.m ? qcOMay(v.m) : (v.xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2')}</td>
             <td class="text-start small"><div class="fw-bold text-warning">${escapeHtml(v.mold || '')}</div><div class="opacity-75">${escapeHtml(v.moTa || '')}</div>${v.qc ? `<div>👤 QC: ${escapeHtml(v.qc)} ${v.luc ? dkGio(v.luc) : ''}</div>` : ''}</td>
             <td>${kqHtml}</td>
-            <td colspan="2">${kyCot(v)}</td>
-            <td class="text-nowrap">${xem} ${pdDuDuyet(v.duyet) ? '' : `<button type="button" class="btn btn-sm btn-3d-amber py-0 px-2" onclick='pdMoDuyet(${arg})'>✍️ Duyệt</button>`}</td></tr>`;
+            <td>${kyCot(v)}
+                <div class="d-flex justify-content-center gap-2 mt-2">
+                    ${pdDuDuyet(v.duyet) ? '<span class="badge bg-success px-3 py-2">🟢 Đủ phê duyệt</span>'
+                        : `<button type="button" class="btn btn-sm btn-3d-amber px-4 fw-bold" onclick='pdMoDuyet(${arg})'>✍️ KÝ DUYỆT</button>`}
+                    ${xem ? xem.replace('py-0 px-2', 'px-3').replace('>👁️<', '>👁️ Xem phiếu<') : ''}
+                </div></td></tr>
+            <tr class="d-none" id="pdCT_${iv}"><td colspan="6" class="text-start p-2" style="background:rgba(2,132,199,.06);"><div id="pdCTB_${iv}"></div></td></tr>`;
     }).join('');
+    pdDangXemDs = ds;
     let sx = pdBangSX().filter(r => pdXem.xuong === 'ALL' || pdXuongMay(r.m) === pdXem.xuong);
     body.innerHTML = `
         ${!coNguoi ? `<div class="alert alert-warning py-2 small fw-bold">⚠️ Chưa khai báo người phê duyệt. Admin bấm "👑 Người duyệt &amp; cài đặt" để thêm Chủ quản QC, Chủ quản SX (tên + mã PIN cá nhân).</div>` : ''}
@@ -358,14 +370,20 @@ function pdVeBang() {
                 <div class="fw-bold">${qcTenMayGon(r.m)} ${r.duoc ? '🟢 ĐƯỢC SX' : '🔴 CHƯA ĐƯỢC SX'}</div>
                 <div class="text-warning">${escapeHtml(r.mold)}</div>
                 ${r.thieu.map(t => `<div class="opacity-75">• ${escapeHtml(t)}</div>`).join('')}
+                ${r.viecQC && r.viecQC.length ? `<div class="fw-bold text-warning mt-1">⏳ Chờ QC kiểm xong mới có biểu để chủ quản duyệt</div>
+                <div class="d-flex flex-wrap gap-1 mt-1">${r.viecQC.map(q => q.loai === 'FAI'
+                    ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('FAI','${r.date}','${q.id}')">📝 Kiểm hàng đầu tiên</button>`
+                    : `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('DK','${r.date}','${escapeHtml(r.ca)}',${r.m})">📝 Xác nhận điều kiện ép</button>`).join('')}</div>` : ''}
             </div>`).join('') : '<span class="small fst-italic opacity-75">Không có máy đang chạy trong ca.</span>'}</div>
-        <h6 class="fw-bold text-info">📝 Biểu cần phê duyệt</h6>
+        <h6 class="fw-bold text-info">📝 Biểu cần phê duyệt <small class="fw-normal opacity-75">(chỉ hiện sau khi QC đã lưu kết quả kiểm)</small></h6>
         <div class="table-responsive"><table class="table table-bordered table-sm align-middle text-center mb-0">
-            <thead><tr><th>Biểu</th><th>Ngày/ca</th><th>Máy</th><th>Khuôn / nội dung</th><th>KQ QC</th><th colspan="2">Kiểm tra &amp; phê duyệt</th><th></th></tr></thead>
-            <tbody>${dong || '<tr><td colspan="8" class="small fst-italic">Không có biểu nào chờ duyệt.</td></tr>'}</tbody>
+            <thead><tr><th>Biểu</th><th>Ngày/ca</th><th>Máy</th><th>Khuôn / nội dung</th><th>KQ QC</th><th>Kiểm tra &amp; phê duyệt</th></tr></thead>
+            <tbody>${dong || '<tr><td colspan="6" class="small fst-italic">Không có biểu nào chờ duyệt.</td></tr>'}</tbody>
         </table></div>`;
 }
 function pdXemPhieu(loai, date, a, b) {
+    let md = document.getElementById('pdModal');
+    if (md && md.classList.contains('show')) bootstrap.Modal.getOrCreateInstance(md).hide();
     if (loai === 'FAI') { if (typeof faiNghe === 'function') faiNghe(date); setTimeout(() => faiMoPhieu(date, a), 300); }
     else if (loai === 'DK') {
         if (typeof dkXem !== 'undefined') { dkXem.date = date; dkXem.ca = a; }
@@ -385,12 +403,20 @@ function pdMoDuyet(x) {
     let el = dkTaoModal('pdDuyetModal', '✍️ KÝ PHÊ DUYỆT', '',
         `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 me-auto" data-bs-dismiss="modal">Đóng</button>
          <button type="button" class="btn btn-sm btn-outline-danger px-3" onclick="pdKy('tu_choi')">✖ Từ chối</button>
-         <button type="button" class="btn btn-sm btn-3d-emerald px-4" onclick="pdKy('duyet')">✔ Duyệt</button>`);
+         <button type="button" class="btn btn-sm btn-3d-emerald px-4" onclick="pdKy('duyet')">✔ Duyệt</button>`, true);
     document.getElementById('pdDuyetModalBody').innerHTML = `
         <div class="p-2 mb-2 rounded-3" style="border:1px solid #0284c7;">
             <div class="fw-bold">${PD_LOAI[x.loai].ma} · ${PD_LOAI[x.loai].ten}</div>
             <div class="small">${dkNgayNgan(x.date)} · ${escapeHtml(x.ca || '')} · ${x.m ? escapeHtml(qcTenMayDu(x.m)) : (xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2')}${x.mold ? ' · Khuôn <b>' + escapeHtml(x.mold) + '</b>' : ''}</div>
             ${v ? `<div class="small opacity-75">${escapeHtml(v.moTa || '')}${v.qc ? ' · QC: ' + escapeHtml(v.qc) : ''}${v.kq ? ' · KQ: ' + escapeHtml(v.kq) : ''}</div>` : ''}
+        </div>
+        <div class="p-2 mb-2 rounded-3" style="border:1px solid #f59e0b;">
+            <div class="fw-bold mb-1">📋 Nội dung kiểm tra của QC – xem trước khi ký</div>
+            <div id="pdDNoiDung">${v ? pdNoiDungKiem(v) : '<span class="small opacity-75">Không tìm thấy bản ghi QC.</span>'}</div>
+        </div>
+        <div class="form-check mb-2 p-2 rounded-3" style="border:2px solid #10b981;">
+            <input type="checkbox" class="form-check-input ms-0 me-2" id="pdDDaXem">
+            <label class="form-check-label small fw-bold" for="pdDDaXem">Tôi đã xem nội dung kiểm tra${v && v.loai === 'FAI' ? ' và hình ảnh' : ''} ở trên (bắt buộc trước khi DUYỆT)</label>
         </div>
         <div class="mb-2" style="overflow-x:auto;">${pdKhoiChuKy(v ? v.duyet : {}, { kiem: v && v.loai !== 'H2' ? { ten: v.qc, luc: v.luc } : undefined })}</div>
         <label class="small fw-bold">Người phê duyệt</label>
@@ -402,6 +428,7 @@ function pdMoDuyet(x) {
         <label class="small fw-bold">Ý kiến ${v && v.kq === 'NG' ? '<span class="text-danger">(bắt buộc – kết quả QC có NG)</span>' : '(bắt buộc khi từ chối)'}</label>
         <textarea class="form-control form-control-sm" id="pdDYKien" rows="2"></textarea>`;
     pdDangDuyet.kqQC = v ? v.kq : '';
+    if (v && v.loai === 'H2') pdNapNoiDungH2(v, 'pdDNoiDung');
     bootstrap.Modal.getOrCreateInstance(el).show();
 }
 function pdDuongDanKy(x) {
@@ -420,6 +447,7 @@ async function pdKy(ketQua) {
     if (!pin.trim()) { alert('⚠️ Nhập mã PIN.'); return; }
     if ((await pdBam(id, pin)) !== n.pin) { alert('❌ Sai mã PIN.'); return; }
     if (ketQua === 'tu_choi' && !yKien) { alert('⚠️ Ghi lý do từ chối.'); return; }
+    if (ketQua === 'duyet' && !(document.getElementById('pdDDaXem') || {}).checked) { alert('⚠️ Hãy xem nội dung kiểm tra rồi tích "Tôi đã xem nội dung kiểm tra" trước khi duyệt.'); return; }
     if (ketQua === 'duyet' && x.kqQC === 'NG' && !yKien) { alert('⚠️ Kết quả QC có NG – ghi ý kiến chấp nhận / điều kiện.'); return; }
     let base = pdDuongDanKy(x);
     // Bản ghi QC phải còn tồn tại (tránh ghi chữ ký vào phiếu đã bị kiểm lại / xóa)
@@ -427,7 +455,7 @@ async function pdKy(ketQua) {
         let cha = (await db.ref(base.replace(/\/duyet$/, '')).once('value')).val();
         if (!cha) { alert('❌ Không tìm thấy bản ghi QC (có thể vừa được kiểm lại). Mở lại bảng phê duyệt.'); return; }
     }
-    let ky = { ketQua, ten: n.ten, nguoiId: id, vaiTro: n.vaiTro, luc: Date.now(), yKien, email: pdEmail() };
+    let ky = { ketQua, ten: n.ten, nguoiId: id, vaiTro: n.vaiTro, luc: Date.now(), yKien, email: pdEmail(), daXemNoiDung: ketQua === 'duyet' };
     try { await db.ref(`${base}/${n.vaiTro}`).set(ky); }
     catch (e) { alert('❌ Không lưu được chữ ký: ' + e.message); return; }
     try { localStorage.setItem('qc_pd_nguoi', id); } catch (e) {}
@@ -569,3 +597,98 @@ function pdDoiXuongX1() {
 
 // Con dấu "Đã kiểm" của nhân viên QC cho phiếu in A5
 function pdConDauKiemIn(ten, luc) { return ten ? pdConDauIn({ ketQua: 'kiem', ten: pdTenDayDu(ten), luc }) : ''; }
+
+// ===================== NỘI DUNG KIỂM TRA (cho người phê duyệt xem trước khi ký, 17/12) =====================
+let pdDangXemDs = [];
+function pdMoNoiDung(i, btn) {
+    let tr = document.getElementById('pdCT_' + i), v = pdDangXemDs[i];
+    if (!tr || !v) return;
+    let mo = tr.classList.contains('d-none');
+    tr.classList.toggle('d-none', !mo);
+    if (mo) {
+        let el = document.getElementById('pdCTB_' + i);
+        if (v.loai === 'H2') pdNapNoiDungH2(v, 'pdCTB_' + i); else el.innerHTML = pdNoiDungKiem(v);
+    }
+    if (btn) btn.classList.toggle('active', mo);
+}
+// Ảnh Drive: link gốc (bấm mở) + ảnh thu nhỏ hiển thị được trong trang (lh3 không bị chặn như drive thumbnail fetch)
+function pdIdDrive(url) { let m = /[?&]id=([\w-]+)/.exec(url || '') || /\/d\/([\w-]+)/.exec(url || ''); return m ? m[1] : ''; }
+function pdAnhHtml(ds) {
+    ds = (ds || []).filter(Boolean);
+    if (!ds.length) return '<div class="small opacity-75">📷 Không có ảnh đính kèm.</div>';
+    return `<div class="d-flex flex-wrap gap-2 mt-1">${ds.map(a => {
+        let id = pdIdDrive(a.url), nhan = escapeHtml(a.nhan || 'Ảnh');
+        if (!a.url) return `<div class="small p-2 border rounded-3" style="width:140px;">${nhan}<br><span class="text-warning">ảnh chưa tải lên Drive</span></div>`;
+        let src = id ? `https://lh3.googleusercontent.com/d/${id}=w400` : a.url;
+        return `<a href="${escapeHtml(a.url)}" target="_blank" rel="noopener" class="text-decoration-none" style="width:140px;">
+            <img src="${escapeHtml(src)}" alt="${nhan}" loading="lazy" style="width:140px;height:105px;object-fit:cover;border-radius:8px;border:2px solid ${a.ng ? '#ef4444' : '#94a3b8'};"
+                onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'small p-2 border rounded-3',textContent:'Bấm để mở ảnh'}))">
+            <div class="small text-center ${a.ng ? 'text-danger fw-bold' : ''}">${nhan}</div></a>`;
+    }).join('')}</div>`;
+}
+function pdNoiDungKiem(v) {
+    try {
+        if (v.loai === 'FAI') return pdNoiDungFAI(v.rec || {});
+        if (v.loai === 'DK') return pdNoiDungDK(v.rec || {}, v.mold, v.m);
+        return '<div id="pdH2Tam" class="small">⏳ Đang tải…</div>';
+    } catch (e) { return '<span class="text-danger small">Không hiển thị được nội dung: ' + escapeHtml(e.message) + '</span>'; }
+}
+const PD_TBL = 'class="table table-bordered table-sm align-middle mb-2" style="font-size:12px;"';
+function pdNoiDungFAI(r) {
+    let qc = r.qc || {}, sx = r.sx || {}, muc = qc.muc || {};
+    let kq = x => x === 'DAT' ? '<span class="badge bg-success">Đạt</span>' : x === 'KDAT' ? '<span class="badge bg-danger">Không đạt</span>' : '—';
+    let ds = (v) => Array.isArray(v) ? v.filter(Boolean) : (v && typeof v === 'object' ? Object.values(v).filter(Boolean) : []);
+    let dongMuc = (typeof FAI_MUC !== 'undefined' ? FAI_MUC : []).map(m => { let x = muc[m.ma] || {};
+        return `<tr class="${x.kq === 'KDAT' ? 'table-danger' : ''}"><td>${escapeHtml(m.ten)} <span class="opacity-75">${m.zh || ''}</span></td><td class="text-center">${kq(x.kq)}</td><td>${escapeHtml(x.loi || '')}</td></tr>`; }).join('')
+        + ds(qc.them).map(t => `<tr class="${t.kq === 'KDAT' ? 'table-danger' : ''}"><td>${escapeHtml(t.ten || '')}</td><td class="text-center">${kq(t.kq)}</td><td>${escapeHtml(t.loi || '')}</td></tr>`).join('');
+    let kt = ds(qc.kichThuoc);
+    let anh = ds(qc.anh).map(a => {
+        let ten = typeof faiTenMuc === 'function' ? faiTenMuc(a.muc) : (a.muc || 'Ảnh chung');
+        let ng = a.muc && muc[a.muc] && muc[a.muc].kq === 'KDAT';
+        return { url: a.url, nhan: ten + (ng ? ' (NG)' : ''), ng };
+    });
+    return `<div class="small mb-1"><b>${escapeHtml(sx.tenSP || sx.maSP || '')}</b> · Khách: ${escapeHtml(sx.khach || '—')} · Đơn: ${escapeHtml(sx.donHang || '—')} · Màu: ${escapeHtml(sx.mau || '—')} · SL đưa kiểm: <b>${escapeHtml(sx.slKiem || '—')}</b>
+        · Lý do: ${escapeHtml((typeof FAI_LY_DO !== 'undefined' && FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo || '')}</div>
+        <table ${PD_TBL}><thead><tr><th>Mục kiểm</th><th style="width:90px;">Kết quả</th><th>Miêu tả lỗi</th></tr></thead><tbody>${dongMuc}</tbody></table>
+        ${kt.length ? `<table ${PD_TBL}><thead><tr><th>Kích thước</th><th>Chuẩn</th><th>Đo</th><th></th></tr></thead><tbody>${kt.map(k =>
+            `<tr class="${k.kq === 'NG' ? 'table-danger' : ''}"><td>${escapeHtml(k.ten || '')}</td><td>${escapeHtml(k.chuan !== undefined ? k.chuan : '')}${k.d ? ' ± ' + escapeHtml(k.d) : ''}</td><td class="fw-bold">${escapeHtml(k.do !== undefined ? k.do : '')}</td><td>${k.kq === 'NG' ? '<span class="badge bg-danger">NG</span>' : k.kq ? '<span class="badge bg-success">OK</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${qc.tab6 ? `<div class="small mb-1">Điều kiện ép (Tab 4) lúc kiểm: <b>${escapeHtml(qc.tab6.kq || '')}</b> ${qc.tab6.by ? '· ' + escapeHtml(qc.tab6.by) : ''}</div>` : ''}
+        ${qc.ghiChu ? `<div class="small mb-1">📝 Ghi chú QC: ${escapeHtml(qc.ghiChu)}</div>` : ''}
+        <div class="fw-bold small mt-1">📷 Hình ảnh (${anh.length}) – bấm ảnh để mở bản gốc</div>${pdAnhHtml(anh)}`;
+}
+function pdNoiDungDK(r, mold, m) {
+    let ck = typeof dkChuanKiem === 'function' ? dkChuanKiem(mold, m) : null;
+    let std = ck ? ck.std : null, vals = r.vals || {}, ng = new Set(r.ng || []);
+    let ids = Object.keys(vals);
+    ids.sort((a, b) => (ng.has(b) ? 1 : 0) - (ng.has(a) ? 1 : 0));
+    let dong = ids.map(pid => {
+        let p = dkThongSo(pid) || { ten: pid, dv: '' }, sc = std ? dkChuanCuaTS(std, p) : null;
+        return `<tr class="${ng.has(pid) ? 'table-danger' : ''}"><td>${escapeHtml(p.ten)} <span class="opacity-75">(${escapeHtml(p.dv)})</span></td>
+            <td class="text-center">${sc ? escapeHtml(dkChuText(p, sc)) : '—'}</td><td class="text-center fw-bold">${escapeHtml(vals[pid])}</td>
+            <td class="text-center">${ng.has(pid) ? '<span class="badge bg-danger">NG</span>' : '<span class="badge bg-success">OK</span>'}</td></tr>`;
+    }).join('');
+    return `<div class="small mb-1">${r.loai === 'doi_khuon' ? 'Đổi khuôn' : 'Đầu ca'} · QC: <b>${escapeHtml(r.by || '')}</b> · ${r.at ? escapeHtml(new Date(r.at).toLocaleString('vi-VN')) : ''}
+        · ${ids.length} thông số đã đo · <b class="${ng.size ? 'text-danger' : 'text-success'}">${ng.size ? ng.size + ' NG' : 'tất cả OK'}</b>${r.theoGoc ? ' · kiểm theo bản gốc ' + escapeHtml(r.theoGoc) : ''}</div>
+        <table ${PD_TBL}><thead><tr><th>Thông số</th><th>Chuẩn</th><th>Thực tế</th><th></th></tr></thead><tbody>${dong || '<tr><td colspan="4" class="fst-italic">Không có thông số.</td></tr>'}</tbody></table>
+        ${r.note ? `<div class="small">📝 Ghi chú / xử lý: ${escapeHtml(r.note)}</div>` : ''}`;
+}
+// BM-QC-03: các lượt kiểm 2 giờ của ca + xưởng
+async function pdNapNoiDungH2(v, elId) {
+    let el = document.getElementById(elId);
+    if (!el) return;
+    el.innerHTML = '<div class="small">⏳ Đang tải các lượt kiểm 2 giờ…</div>';
+    try {
+        let d = (await db.ref(`qc_tab2_store_v1/${v.date}`).once('value')).val() || {};
+        let slots = v.ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
+        let dsMay = QC_THU_TU_MAY.filter(m => m <= TOTAL_MACHINES && pdXuongMay(m) === v.xuong);
+        let rows = [];
+        dsMay.forEach(m => slots.forEach(sl => { let r = d[`M${m}_${v.ca}_${sl}`]; if (r) rows.push(Object.assign({ m, sl }, r)); }));
+        let ng = rows.filter(r => (r.overall || 'OK') !== 'OK');
+        let ok = x => (x || 'OK') === 'OK' ? 'OK' : `<b class="text-danger">${escapeHtml(x)}</b>`;
+        el.innerHTML = `<div class="small mb-1">${rows.length} lượt kiểm · <b class="${ng.length ? 'text-danger' : 'text-success'}">${ng.length ? ng.length + ' lượt NG' : 'tất cả OK'}</b></div>
+            <table ${PD_TBL}><thead><tr><th>Máy</th><th>Giờ</th><th>Khuôn</th><th>Màu</th><th>Ngoại quan</th><th>KT</th><th>Lắp ráp</th><th>SL kiểm/lỗi</th><th>Đánh giá</th><th>Ghi chú</th></tr></thead>
+            <tbody>${rows.map(r => `<tr class="${(r.overall || 'OK') !== 'OK' ? 'table-danger' : ''}"><td>${qcTenMay(r.m)}</td><td>${r.sl}</td><td>${escapeHtml(r.moldId || '')}</td>
+                <td>${ok(r.colorCheck)}</td><td>${ok(r.visual)}</td><td>${ok(r.dimension)}</td><td>${ok(r.mechanical)}</td>
+                <td>${r.totalCheck || 0}/${r.defectCheck || 0}</td><td>${ok(r.overall)}</td><td>${escapeHtml(r.note || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="fst-italic">Chưa có lượt kiểm nào.</td></tr>'}</tbody></table>`;
+    } catch (e) { el.innerHTML = '<span class="text-danger small">Không tải được: ' + escapeHtml(e.message) + '</span>'; }
+}

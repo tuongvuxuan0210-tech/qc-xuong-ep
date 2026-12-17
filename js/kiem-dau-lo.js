@@ -964,9 +964,15 @@ function faiLuuMau() {
 }
 
 // ===================== 10. IN PHIẾU A5 =====================
+// In 1 phiếu (giữ như cũ)
 function faiIn(date, id) {
     let r = (faiStore[date] || {})[id];
     if (!r) return;
+    faiInNhieu([Object.assign({ date }, r)], r.soPhieu);
+}
+// Mattel 17/12: in NHIỀU phiếu theo đúng mẫu giấy A5 (mỗi phiếu 1 trang, có con dấu kiểm/duyệt) – dùng ở Tab Xuất báo cáo
+function faiTrangIn(r) {
+    let date = r.date;
     let sx = r.sx || {}, qc = r.qc || {}, muc = qc.muc || {};
     let p = String(date).split('-');
     let o = b => b ? '☑' : '☐';
@@ -982,23 +988,7 @@ function faiIn(date, id) {
     let dongThem = faiDanhSach(qc.them).map(t => `<tr><td></td><td>${e(t.ten)}</td><td class="c">${kq(t.kq)}</td><td>${e(t.loi)}</td></tr>`);
     let trong = Math.max(0, 4 - dongThem.length);
     for (let i = 0; i < trong; i++) dongThem.push('<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>');
-    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(r.soPhieu)}</title>
-<style>
-@page { size: A5 portrait; margin: 6mm; }
-* { box-sizing: border-box; }
-body { font-family: Arial, "Microsoft YaHei", sans-serif; font-size: 8pt; margin: 0; color: #000; }
-h1 { font-size: 11pt; text-align: center; margin: 0 0 1mm; }
-table { width: 100%; border-collapse: collapse; }
-td, th { border: 0.6pt solid #000; padding: 0.7mm 1.2mm; vertical-align: middle; line-height: 1.2; }
-.t { text-align: center; font-weight: bold; }
-.t .zh { font-size: 9pt; font-weight: normal; }
-.t .vi { font-size: 10.5pt; }
-.i { font-style: italic; text-align: center; font-size: 7.6pt; }
-.c { text-align: center; }
-.l { width: 24%; }
-.s { height: 20mm; vertical-align: top; }
-.k { font-size: 7.4pt; }
-</style></head><body>
+    return `
 <h1>XƯỞNG ÉP NHỰA HẢI TÂN</h1>
 <table>
 <colgroup><col style="width:21%"><col style="width:31%"><col style="width:20%"><col style="width:28%"></colgroup>
@@ -1018,6 +1008,31 @@ ${dongThem.join('')}
 <tr><td><span class="k">检验结果</span><br>Kết quả kiểm</td><td colspan="3" class="c" style="font-size:10pt;">合格 <b>Đạt</b> ${o(r.trangThai === 'dat')} &nbsp;&nbsp;&nbsp;&nbsp; 不合格 <b>Không đạt</b> ${o(r.trangThai === 'khong_dat')}</td></tr>
 <tr><td class="s" colspan="2"><span class="k">检查员</span><br>Nhân viên QC ký${typeof pdConDauKiemIn === 'function' && typeof pdApDungMay === 'function' && pdApDungMay(r.may) ? pdConDauKiemIn(qc.nguoiKiem, qc.kiemLuc) : `<br><span class="k">${e(qc.nguoiKiem)}${qc.kiemLuc ? ' · ' + dkGio(qc.kiemLuc) : ''}</span>`}</td><td class="s"><span class="k">车间主管签署</span><br>Chủ quản BPSX ký${typeof pdConDauIn === 'function' ? pdConDauIn((r.duyet || {}).SX) : ''}</td><td class="s"><span class="k">核准人签署</span><br>Người phê duyệt (Chủ quản QC) ký${typeof pdConDauIn === 'function' ? pdConDauIn((r.duyet || {}).QC) : ''}</td></tr>
 </table>
+`;
+}
+const FAI_CSS_IN = `
+@page { size: A5 portrait; margin: 6mm; }
+* { box-sizing: border-box; }
+body { font-family: Arial, "Microsoft YaHei", sans-serif; font-size: 8pt; margin: 0; color: #000; }
+h1 { font-size: 11pt; text-align: center; margin: 0 0 1mm; }
+table { width: 100%; border-collapse: collapse; }
+td, th { border: 0.6pt solid #000; padding: 0.7mm 1.2mm; vertical-align: middle; line-height: 1.2; }
+.t { text-align: center; font-weight: bold; }
+.t .zh { font-size: 9pt; font-weight: normal; }
+.t .vi { font-size: 10.5pt; }
+.i { font-style: italic; text-align: center; font-size: 7.6pt; }
+.c { text-align: center; }
+.l { width: 24%; }
+.s { height: 20mm; vertical-align: top; }
+.k { font-size: 7.4pt; }
+
+.trang { page-break-after: always; break-after: page; }
+.trang:last-child { page-break-after: auto; break-after: auto; }`;
+function faiInNhieu(ds, tieuDe) {
+    if (!ds || !ds.length) { alert('Không có phiếu nào để in.'); return; }
+    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(tieuDe || 'BM-QC-02')}</title>
+<style>${FAI_CSS_IN}</style></head><body>
+${ds.map(r => `<div class="trang">${faiTrangIn(r)}</div>`).join('')}
 <script>window.onload = () => { window.print(); };<\/script>
 </body></html>`;
     let w = window.open('', '_blank');
@@ -1045,7 +1060,7 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                 let t = v => v === 'DAT' ? 'Đạt' : v === 'KDAT' ? 'Không đạt' : '';
                 let loi = FAI_MUC.filter(m => (muc[m.ma] || {}).loi).map(m => `${m.ten}: ${muc[m.ma].loi}`).join('; ');
                 rows.push({
-                    Ngay: ngay, Ca: r.ca, SoPhieu: r.soPhieu, May: qcTenMayDu(r.may), MaKhuon: r.moldId, TenSP: sx.tenSP || '', KhachHang: sx.khach || '',
+                    _m: parseInt(r.may), Ngay: ngay, Ca: r.ca, SoPhieu: r.soPhieu, May: qcTenMayDu(r.may), MaKhuon: r.moldId, TenSP: sx.tenSP || '', KhachHang: sx.khach || '',
                     MaDon: sx.donHang || '', Mau: sx.mau || '', Nhua: sx.nhua || '', LyDo: (FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo,
                     SLDuaKiem: sx.slKiem || '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
                     NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
@@ -1108,4 +1123,25 @@ function faiLoadDates(dates) {
     return Promise.all((dates || []).filter(d => !faiStore[d]).map(d =>
         db.ref(`${FAI_PATH}/${d}`).once('value').then(s => { faiStore[d] = s.val() || {}; }).catch(() => { faiStore[d] = {}; })
     ));
+}
+// Mattel 17/12: in hàng loạt phiếu BM-QC-02 đúng mẫu A5 (có con dấu IQC / Chủ quản) theo khoảng ngày, lọc máy + mã hàng
+async function faiInTheoKhoang(tu, den, mayLoc, maHangLocRaw) {
+    let loc = String(maHangLocRaw || '').toLowerCase(), ds = [];
+    let d = new Date(tu + 'T00:00:00'), end = new Date(den + 'T00:00:00'), dem = 0;
+    while (d <= end && dem < 93) {
+        let ngay = dkISO(d), o = {};
+        try { o = await faiDoc(`${FAI_PATH}/${ngay}`); } catch (e) {}
+        Object.keys(o).forEach(id => {
+            let r = Object.assign({ id, date: ngay }, o[id]);
+            if (!r.may || r.daXoa || (r.trangThai !== 'dat' && r.trangThai !== 'khong_dat')) return;
+            if (mayLoc && parseInt(r.may) !== parseInt(mayLoc)) return;
+            let sx = r.sx || {};
+            if (loc && ![sx.tenSP, sx.maSP, sx.donHang, r.moldId].some(x => String(x || '').toLowerCase().includes(loc))) return;
+            ds.push(r);
+        });
+        d.setDate(d.getDate() + 1); dem++;
+    }
+    ds.sort((a, b) => dkViTriMay(a.may) - dkViTriMay(b.may) || String(a.date).localeCompare(b.date) || (a.taoLuc || 0) - (b.taoLuc || 0));
+    faiInNhieu(ds, `BM-QC-02 ${tu}${den !== tu ? '_' + den : ''}${mayLoc ? ' ' + qcTenMayGon(mayLoc) : ''}`);
+    return ds.length;
 }

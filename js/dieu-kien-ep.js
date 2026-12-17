@@ -1388,7 +1388,7 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     if (!hay.includes(locNhap)) continue;
                 }
                 let row = {
-                    Ngay: ngay, May: qcTenMayDu(r.may), Ca: r.ca || '', MaKhuon: r.moldId || '',
+                    _m: parseInt(r.may), Ngay: ngay, May: qcTenMayDu(r.may), Ca: r.ca || '', MaKhuon: r.moldId || '',
                     MaSP: info.maSP || '', TenSP: info.tenSP || '', Nhua: info.nhua || '', Mau: info.mau || '', Cavity: info.cavity || '',
                     Loai: r.loai || '', KetQua: r.kq || '', NguoiKiem: r.by || '', Email: r.email || '',
                     ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || '',

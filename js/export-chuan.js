@@ -275,6 +275,7 @@ async function mxDongGoiExcel(cfg) {
     if (!coDuLieu) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
     let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
     let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay);
+    if (cfg.hauToTenFile) tenFile = tenFile.replace(/\.xlsx$/, `_${cfg.hauToTenFile}.xlsx`);   // 17/12: xuất riêng theo máy -> không gộp/ghi đè file tất cả máy
 
     let wbCu = await mxDocFileHienCo(maBieu, tenFile, cfg.extraSegments);
     let tenSheetMoi = new Set(danhSachSheet.map(s => s.sheetName || maBieu));
@@ -451,7 +452,7 @@ async function mxDongGoiPdf(cfg) {
     danhSachSheet = danhSachSheet.filter(s => s.rows && s.rows.length);
     if (!danhSachSheet.length) { alert('Không có dữ liệu để xuất trong khoảng đã chọn!'); return null; }
     let td = MX_TIEU_DE[maBieu] || { vi: maBieu, cn: '' };
-    let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay).replace(/\.xlsx$/, '.pdf');
+    let tenFile = mxTenFile(maBieu, tuNgay || denNgay, denNgay || tuNgay).replace(/\.xlsx$/, cfg.hauToTenFile ? `_${cfg.hauToTenFile}.pdf` : '.pdf');
 
     let { jsPDF } = window.jspdf;
     let doc = new jsPDF({ unit: 'mm', format: 'a4' });
