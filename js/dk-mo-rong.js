@@ -138,6 +138,8 @@ CÁCH ĐỌC TRANG "Cài nhanh" (Quick set) CỦA HAITIAN – mỗi khối nhậ
 - Khối trên cùng bên trái, cột "#1 #2 #3 ÁpT. ÁpC." = ĐÓNG KHUÔN: #1→dk_*1, #2→dk_*2, #3→dk_*3, ÁpT.(thấp áp)→dk_*t, ÁpC.(cao áp)→dk_*c.
 - Khối trên cùng bên phải, cột "#5 #4 #3 #2 #1" (đánh số TỪ PHẢI SANG TRÁI) = MỞ KHUÔN: #1→mk_*1, #2→mk_*2, #3→mk_*3, #4→mk_*4, #5→mk_*c.
 - Khối hàng 2 bên trái (biểu tượng trục vít tiến), cột "#6 … #1" (từ phải sang trái), hàng Vịtrí/ÁpL./Tđộ = BẮN KEO: #1→bk_*1, #2→bk_*2, #3→bk_*3, #4→bk_*4.
+  CHÚ Ý: cột #1 là cột NGOÀI CÙNG BÊN PHẢI của khối này (KHÔNG phải cột đầu tiên bên trái). Ví dụ hàng ÁpL. đọc trái→phải "0 0 0 0 95 105" với tiêu đề "#6 #5 #4 #3 #2 #1" thì bk_ap1=105, bk_ap2=95.
+  KHÔNG BAO GIỜ lấy số của khối trên cùng (ĐÓNG KHUÔN, cột "#1 #2 #3 ÁpT. ÁpC.") hay khối mở khuôn cho bắn keo.
 - Khối hàng 3 bên trái, cột "#6 … #1" (từ phải sang trái), hàng ÁpL./Tđộ/Tgian = BẢO ÁP: #1→ba_*1, #2→ba_*2 (Tgian→ba_tg*).
 - Khối dưới cùng bên trái, cột "#1 … #5" (từ trái sang phải), hàng Vịtrí/ÁpL./Tđộ/L.Áp = LẤY NHỰA: ÁpL.→ln_al*, L.Áp→ln_ap*, Tđộ→ln_td*, Vịtrí→ln_vt*.
   Cấp lấy nhựa đang dùng đầu tiên (số # nhỏ nhất có giá trị khác 0) → Lấy 1 (hậu tố 1), cấp dùng kế tiếp → Lấy 2 (hậu tố 2).
@@ -272,6 +274,42 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
     return { giaTri: (kq && kq.gia_tri) || {}, model: String((kq && kq.model_may) || '').trim(), ghiChu: (kq && kq.ghi_chu) || '', raw: kq };
 }
 
+// 17/12: soát kết quả AI trước khi điền (sửa trực tiếp giaTri). Trả về danh sách cảnh báo cho QC.
+//  1) Bắn keo đọc NGƯỢC thứ tự cấp (cấp 1 = 0, cấp sau có số) -> tự đảo lại.
+//  2) Chế độ kiểm: số "Bắn keo" trùng hàng ĐÓNG KHUÔN của bản chuẩn (ÁpL #1 #2 #3 ÁpT.) -> AI đọc nhầm khối,
+//     bỏ toàn bộ số bắn keo AI đọc để QC nhập tay (sự cố M10 X2 · JAZ-PKW4930-T02-01 sáng 17/12).
+function dkAiKiemLai(gt, cheDo) {
+    let cb = [];
+    if (!gt || typeof gt !== 'object') return cb;
+    let coBk = Object.keys(gt).some(k => /^bk_/.test(k));
+    if (!coBk) return cb;
+    if (cheDo === 'kiem' && typeof dkDangKiem !== 'undefined' && dkDangKiem && dkDangKiem.ck) {
+        let ts = dkDangKiem.ck.std.ts || {};
+        let c = id => dkSo(ts[id] && ts[id].c);
+        let dkAp = [c('dk_ap1'), c('dk_ap2'), c('dk_ap3'), c('dk_apt')], dkTd = [c('dk_td1'), c('dk_td2'), c('dk_td3'), c('dk_tdt')];
+        let trung = 0, soSanh = 0;
+        [1, 2, 3, 4].forEach((i, k) => {
+            let a = dkSo(gt['bk_ap' + i]), t = dkSo(gt['bk_td' + i]);
+            if (!isNaN(a) && !isNaN(dkAp[k])) { soSanh++; if (a === dkAp[k] && a !== c('bk_ap' + i)) trung++; }
+            if (!isNaN(t) && !isNaN(dkTd[k])) { soSanh++; if (t === dkTd[k] && t !== c('bk_td' + i)) trung++; }
+        });
+        if (trung >= 3) {
+            Object.keys(gt).forEach(k => { if (/^bk_/.test(k)) delete gt[k]; });
+            cb.push('AI đã đọc NHẦM khối "ĐÓNG KHUÔN" (hàng trên cùng màn hình) thành BẮN KEO → đã bỏ các số bắn keo AI đọc. ' +
+                'QC nhập tay Bắn keo theo khối hàng 2 bên trái (cột "#6 … #1", cấp 1 = cột #1 ngoài cùng bên phải).');
+            return cb;
+        }
+    }
+    if (dkBkBiDao(gt)) {
+        let truoc = [1, 2, 3, 4].map(i => dkBkGiaTri(gt, 'ap', i));
+        let moi = dkBkDaoLai(gt);
+        Object.keys(gt).forEach(k => { if (/^bk_/.test(k)) delete gt[k]; });
+        Object.assign(gt, moi);
+        cb.push(`AI đọc Bắn keo NGƯỢC thứ tự cấp (áp suất cấp 1→4: ${truoc.map(v => isNaN(v) ? '–' : v).join('/')}) → đã tự sắp lại cho cấp 1 = cột #1. Đối chiếu lại màn hình máy.`);
+    }
+    return cb;
+}
+
 async function dkAiChonAnh(input, cheDo) {
     let files = [...(input.files || [])].slice(0, 6);
     input.value = '';
@@ -291,6 +329,7 @@ async function dkAiChonAnh(input, cheDo) {
         let kq = await dkAiGoi(anh, dkAiPrompt(cheDo, pids));
         clearInterval(dem);
         let giay = Math.round((Date.now() - t0) / 1000);
+        let canhBao = dkAiKiemLai(kq.giaTri, cheDo);
         let n = 0;
         oNhap.forEach(i => {
             let v = dkSo(kq.giaTri[i.dataset.pid]);
@@ -298,6 +337,7 @@ async function dkAiChonAnh(input, cheDo) {
             i.value = v; n++;
             i.style.outline = '2px solid #f59e0b';
             i.title = 'AI đọc từ ảnh – hãy đối chiếu lại';
+            i.dataset.ai = '1';
             let nhom = i.closest('details'); if (nhom) nhom.open = true;
             if (cheDo === 'kiem') dkCapNhatDong(i);
         });
@@ -309,6 +349,10 @@ async function dkAiChonAnh(input, cheDo) {
         }
         bao(n ? `✅ AI đã điền ${n} thông số sau ${giay} giây (ô viền vàng) – đối chiếu lại với màn hình máy trước khi lưu.` + (kq.ghiChu ? ' Ghi chú: ' + kq.ghiChu : '')
               : '⚠️ AI không đọc được thông số nào từ ảnh. ' + (kq.ghiChu || 'Chụp lại gần và rõ hơn.'), n ? '#10b981' : '#f59e0b');
+        if (canhBao.length) {
+            if (tt) tt.innerHTML += '<br><span style="color:#f59e0b">' + canhBao.map(x => '⚠️ ' + escapeHtml(x)).join('<br>') + '</span>';
+            alert(canhBao.map(x => '⚠️ ' + x).join('\n\n'));
+        }
     } catch (e) {
         clearInterval(dem);
         console.warn('AI đọc ảnh lỗi:', e);

@@ -270,7 +270,37 @@ function dkChuanCuaTS(std, p) {
     let c = dkSo(t.c);
     if (isNaN(c)) return null;
     let d = dkSo(t.d);
-    return { c, d: isNaN(d) ? 0 : Math.abs(d), kt: t.kt !== undefined ? !!t.kt : p.kt, xem: !!t.xem };
+    let kt = t.kt !== undefined ? !!t.kt : p.kt;
+    // 17/12: cấp/bước có chuẩn = 0 (bắn keo, bảo áp, lấy nhựa, đóng/mở, đẩy) là cấp KHÔNG DÙNG trên máy
+    // -> không bắt QC nhập (trước đây "0 ± 0" bị bắt kiểm, QC nhập gì cũng NG). Chỉ hiện ở mục tham khảo.
+    let khongDung = c === 0 && DK_RE_CAP.test(p.id);
+    // Bắn keo: cấp có ÁP SUẤT chuẩn = 0 là cấp không dùng -> cả tốc độ / vị trí của cấp đó cũng không bắt kiểm
+    let mBk = /^bk_(td|vt)(\d)$/.exec(p.id);
+    if (mBk && dkBkGiaTri(std.ts, 'ap', mBk[2]) === 0) khongDung = true;
+    if (khongDung) kt = false;
+    return { c, d: isNaN(d) ? 0 : Math.abs(d), kt, xem: !!t.xem, khongDung };
+}
+const DK_RE_CAP = /^(bk|ba|ln|dk|mk|ds)_/;
+// ----- Thứ tự cấp bắn keo (17/12) -----
+// Máy Haitian luôn bắn #1 TRƯỚC (cấp 1 = cột #1, ngoài cùng bên PHẢI của khối Bắn keo). Nếu cấp 1 = 0 / trống mà
+// cấp sau có giá trị -> gần như chắc chắn đã đọc khối "#6 … #1" theo thứ tự TRÁI→PHẢI (đảo ngược).
+// Phát hiện 17/12: 3 bản chuẩn bị đảo (JAZ-PKW4930-T02-01/M10, -T03-01/M7, JAZ-PKW4526-T06-01/M6) – AI đọc ảnh sai.
+const DK_BK_HANG = ['ap', 'td', 'vt'];
+function dkBkGiaTri(map, h, i) { let x = map ? map[`bk_${h}${i}`] : undefined; return dkSo(x && typeof x === 'object' ? x.c : x); }
+function dkBkBiDao(map) {
+    let dung = [1, 2, 3, 4].map(i => dkBkGiaTri(map, 'ap', i) > 0);
+    return !dung[0] && dung.slice(1).some(Boolean);
+}
+// Trả về bản sao map với các cấp bắn keo đảo lại (cấp 4->1, 3->2...), bỏ các cấp trống/0 ở cuối
+function dkBkDaoLai(map) {
+    let out = Object.assign({}, map);
+    DK_BK_HANG.forEach(h => {
+        let cu = [1, 2, 3, 4].map(i => map[`bk_${h}${i}`]);
+        cu.reverse();
+        [1, 2, 3, 4].forEach(i => { delete out[`bk_${h}${i}`]; });
+        cu.forEach((v, k) => { if (v !== undefined) out[`bk_${h}${k + 1}`] = v; });
+    });
+    return out;
 }
 function dkChuText(p, s) {
     if (!s) return '—';
@@ -474,6 +504,7 @@ function dkRender() {
             tt = chk.kq === 'NG'
                 ? `<span class="badge bg-danger px-2 py-2">❌ NG (${soNG} thông số)</span>`
                 : `<span class="badge bg-success px-2 py-2">✅ ĐẠT</span>`;
+            if (typeof pdHuyHieu === 'function') tt += pdHuyHieu(chk.duyet, 'DK', { date, ca, m, mold, kiem: { ten: chk.by, luc: chk.at ? new Date(chk.at).getTime() : 0 } });
             nguoi = `${escapeHtml(chk.by || '')}<br><small class="opacity-75">${chk.at ? dkGio(new Date(chk.at).getTime()) : ''} · ${chk.loai === 'doi_khuon' ? 'Đổi khuôn' : 'Đầu ca'}</small>`
                 + (chk.theoGoc ? `<br><small class="text-info">📋 theo bản gốc ${escapeHtml(dkTenTuKhoa(chk.theoGoc))}</small>` : '');
         } else if (laCaHienTai) {
@@ -749,6 +780,14 @@ function dkLuuChuan() {
     });
     if (loi.length) { alert('⚠️ Giá trị chuẩn không phải là số: ' + loi.join(', ')); return; }
     if (!Object.keys(ts).length) { alert('⚠️ Chưa điền thông số chuẩn nào.'); return; }
+    if (dkBkBiDao(ts)) {
+        let ap = [1, 2, 3, 4].map(i => dkBkGiaTri(ts, 'ap', i));
+        if (confirm(`⚠️ BẮN KEO có vẻ bị nhập/đọc NGƯỢC THỨ TỰ CẤP:\n   Áp suất cấp 1→4 = ${ap.map(v => isNaN(v) ? '–' : v).join(' / ')}\n\n` +
+            `Máy Haitian bắn cột #1 (ngoài cùng bên PHẢI) TRƯỚC → cấp 1 không thể = 0 khi cấp sau có giá trị.\n\n` +
+            `Bấm OK để TỰ SẮP LẠI (cấp 4→1, 3→2…) cho cả Áp suất, Tốc độ, Vị trí rồi lưu.\nBấm Hủy để lưu nguyên như đang nhập.`)) {
+            ts = dkBkDaoLai(ts);
+        }
+    }
     let info = {};
     body.querySelectorAll('.dk-info').forEach(i => { if (i.value.trim()) info[i.dataset.info] = i.value.trim(); });
     let rec = { moldId, may: m, info, ts, updatedAt: new Date().toISOString(), updatedBy: (currentUser && currentUser.email) || '' };
@@ -797,7 +836,7 @@ function dkMoKiemTra(date, ca, m) {
             <td class="text-start small ${p.tam ? 'fw-bold' : ''}">${p.tam ? '△ ' : ''}${p.ten} <span class="opacity-75">(${p.dv})</span></td>
             <td class="fw-bold ${s.xem ? 'opacity-75' : 'text-info'}">${dkChuText(p, s)}${s.xem ? '<br><small class="fw-normal">tham khảo</small>' : ''}</td>
             <td><input type="text" inputmode="decimal" class="form-control form-control-sm text-center fw-bold dk-v" data-pid="${p.id}"
-                value="${vals[p.id] !== undefined ? vals[p.id] : ''}" oninput="dkCapNhatDong(this)"></td>
+                value="${vals[p.id] !== undefined ? vals[p.id] : ''}" oninput="this.dataset.ai=''; this.style.outline=''; dkCapNhatDong(this)"></td>
             <td class="dk-kq" style="width:44px;"></td></tr>`;
     let html = `${typeof dkAiThanh === 'function' ? dkAiThanh('kiem') : ''}
         <div class="row g-2 mb-2">
@@ -912,6 +951,13 @@ async function dkLuuKiemTra() {
         if (s && !dkDat(p, s, v)) ng.push(p.id);
     });
     if (thieu) { alert(`⚠️ Còn ${thieu} thông số chưa nhập giá trị thực tế (hoặc không phải là số).`); return; }
+    // 17/12: số AI đọc từ ảnh mà lệch chuẩn -> rất có thể AI đọc nhầm khối (vd. lấy hàng ĐÓNG KHUÔN làm BẮN KEO).
+    // Bắt QC xác nhận đã đối chiếu màn hình máy trước khi lưu thành NG.
+    let ngAi = [...document.querySelectorAll('#dkKiemModalBody .dk-v.is-invalid')].filter(i => i.dataset.ai === '1');
+    if (ngAi.length && !confirm(`⚠️ Có ${ngAi.length} thông số NG do AI đọc từ ảnh (ô viền vàng), chưa ai sửa tay:\n` +
+        ngAi.slice(0, 8).map(i => '  • ' + (dkThongSo(i.dataset.pid) || {}).ten + ' = ' + i.value).join('\n') + (ngAi.length > 8 ? '\n  …' : '') +
+        `\n\nAI có thể đã đọc NHẦM KHỐI trên màn hình máy (vd. lấy số Đóng khuôn làm Bắn keo).\n` +
+        `Bấm Hủy để đối chiếu lại màn hình máy và sửa tay. Bấm OK nếu đã kiểm tra – máy THỰC SỰ cài khác chuẩn.`)) return;
     let note = document.getElementById('dkKGhiChu').value.trim();
     if (ng.length && !note) { alert('⚠️ Có thông số NG – vui lòng ghi chú cách xử lý / đã báo kỹ thuật.'); return; }
     let spDau = document.getElementById('dkKSpDau');
@@ -936,6 +982,8 @@ async function dkLuuKiemTra() {
     dkChecks[date][`M${m}_${ca}`][getSafeFirebaseKey(mold)] = rec;
     if (dkModalKiem) dkModalKiem.hide();
     dkRender();
+    // Mattel 17/12: biểu HT-Z-QR-08 cần Trưởng QC + Trưởng SX phê duyệt -> báo người duyệt
+    if (typeof pdBaoChoDuyet === 'function') pdBaoChoDuyet('DK', { date, ca, m, mold, kq: rec.kq, qc: ten, soNG: ng.length });
     if (ng.length) {
         let nhom = dkNhomTheoMay(m);
         let dong = ng.map(pid => { let p = dkThongSo(pid), s = dkChuanCuaTS(std, p); return `  • ${p.ten}: thực tế ${vals[pid]} ${p.dv} (chuẩn ${dkChuText(p, s)})`; });
@@ -1292,6 +1340,11 @@ function dkXayAoaBieuChuan(rows) {
             dong([`Ghi chú: ${row.GhiChu}`]);
             merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
         }
+        if (row.CQ_QC || row.CQ_SX) {
+            dong([`Phê duyệt — Chủ quản QC 品质主管: ${row.CQ_QC || '(chưa duyệt)'}   ·   Chủ quản SX 生产主管: ${row.CQ_SX || '(chưa duyệt)'}`]);
+            merges.push({ s: { r: hang(), c: 0 }, e: { r: hang(), c: SO_COT - 1 } });
+            cellStyles.push({ pos: { r: hang(), c: 0 }, s: { font: { bold: true, color: { rgb: 'C62828' } } } });
+        }
     });
     return { aoa, merges, cols: Array(SO_COT).fill({ wch: 14 }), cellStyles };
 }
@@ -1339,6 +1392,8 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     MaSP: info.maSP || '', TenSP: info.tenSP || '', Nhua: info.nhua || '', Mau: info.mau || '', Cavity: info.cavity || '',
                     Loai: r.loai || '', KetQua: r.kq || '', NguoiKiem: r.by || '', Email: r.email || '',
                     ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || '',
+                    // Mattel 17/12: chữ ký phê duyệt Chủ quản QC / Chủ quản SX (Xưởng 2)
+                    CQ_QC: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).QC) : '', CQ_SX: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).SX) : '',
                     NG_ds: Array.isArray(r.ng) ? r.ng.join(',') : ''   // danh sách id thông số NG (ngoài dung sai) — dùng để tô đỏ ô trong sheet lưới BieuMauGoc
                 };
                 thongSo.forEach(p => {
@@ -1357,7 +1412,8 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
     let tomTatCols = [
         { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'May', label: 'Máy', wch: 14 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'MaKhuon', label: 'Mã khuôn', wch: 16 },
         { key: 'MaSP', label: 'Mã sản phẩm', wch: 14 }, { key: 'TenSP', label: 'Tên sản phẩm', wch: 20 }, { key: 'Nhua', label: 'Loại nhựa', wch: 12 }, { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Cavity', label: 'Số cavity', wch: 9 },
-        { key: 'Loai', label: 'Loại kiểm', wch: 14 }, { key: 'KetQua', label: 'Kết quả', wch: 9 }, { key: 'NguoiKiem', label: 'Người kiểm', wch: 14 }
+        { key: 'Loai', label: 'Loại kiểm', wch: 14 }, { key: 'KetQua', label: 'Kết quả', wch: 9 }, { key: 'NguoiKiem', label: 'Người kiểm', wch: 14 },
+        { key: 'CQ_QC', label: 'Chủ quản QC phê duyệt', wch: 24 }, { key: 'CQ_SX', label: 'Chủ quản SX phê duyệt', wch: 24 }
     ];
     // Sheet 2 (chi tiết) — đủ cột như biểu giấy gốc: 15 cột gốc + toàn bộ thông số máy ép từng nhóm
     let baseCols = tomTatCols.concat([

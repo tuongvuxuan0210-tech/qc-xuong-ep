@@ -133,7 +133,7 @@
             currentTab1DateListener = null; currentTab2DateListener = null;
             if (typeof inStop === 'function') inStop();
             if (typeof rvStop === 'function') rvStop();
-            if (typeof dkStop === 'function') dkStop(); if (typeof faiStop === 'function') faiStop();
+            if (typeof dkStop === 'function') dkStop(); if (typeof faiStop === 'function') faiStop(); if (typeof pdStop === 'function') pdStop();
             if (typeof cplStop === 'function') cplStop();
             if (typeof oqcEpStop === 'function') oqcEpStop();
             if (typeof xbcStop === 'function') xbcStop();

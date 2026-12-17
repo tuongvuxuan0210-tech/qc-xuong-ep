@@ -342,12 +342,19 @@ function faiLyDoChanTab2(date, m, ca, mold) {
     let p = faiPhieuMoiNhat(date, m, ca, mold);
     if (!p || p.trangThai === 'dat') return '';   // không thay khuôn -> không cần phiếu
     if (p.trangThai === 'cho' && p.chuaChay) return '';   // QC báo máy chưa chạy khuôn này
-    if (p.trangThai === 'khong_dat') return '🔒 Hàng đầu tiên KHÔNG ĐẠT – chỉnh máy rồi kiểm lại (Tab 7)';
-    return '🔒 Chờ KIỂM HÀNG ĐẦU TIÊN (Tab 7)';
+    if (p.trangThai === 'khong_dat') return '🔒 Hàng đầu tiên KHÔNG ĐẠT – chỉnh máy rồi kiểm lại (Tab 1)';
+    return '🔒 Chờ KIỂM HÀNG ĐẦU TIÊN (Tab 1)';
+}
+// Mattel 17/12: lý do chặn = hàng đầu tiên chưa đạt HOẶC chưa đủ phê duyệt Trưởng QC + Trưởng SX (khi Admin bật bắt buộc)
+function faiLyDoChanTab2Du(date, m, ca, mold) {
+    let ld = faiLyDoChanTab2(date, m, ca, mold);
+    if (ld) return ld;
+    if (typeof pdLyDoChuaDuocSX === 'function') return pdLyDoChuaDuocSX(date, m, ca, mold);
+    return '';
 }
 // Gọi từ renderTab2 cho từng dòng
 function faiChanDongTab2(tr, date, m, ca, mold) {
-    let lyDo = faiLyDoChanTab2(date, m, ca, mold);
+    let lyDo = faiLyDoChanTab2Du(date, m, ca, mold);
     if (!lyDo) return;
     tr.classList.add('fai-khoa');
     tr.title = lyDo;
@@ -359,7 +366,9 @@ function faiChanDongTab2(tr, date, m, ca, mold) {
     let note = tr.querySelector('.t2-note');
     if (note) { note.value = note.value || ''; note.placeholder = lyDo; note.classList.add('border-danger'); }
     let o = tr.querySelector('.t2-overall-cell');
-    if (o) o.innerHTML = `<span class="badge bg-secondary" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="faiMoTuTab2('${date}', '${ca}', ${parseInt(m)})">🔒 Tab 7</span>`;
+    if (o) o.innerHTML = /phê duyệt/i.test(lyDo)
+        ? `<span class="badge bg-warning text-dark" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="pdMoBang()">✍️ Chờ duyệt</span>`
+        : `<span class="badge bg-secondary" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="faiMoTuTab2('${date}', '${ca}', ${parseInt(m)})">🔒 Tab 1</span>`;
 }
 function faiMoTuTab2(date, ca, m) {
     let mold = dkKhuonDangChay(date, m, ca);
@@ -442,7 +451,8 @@ function faiRender() {
     let now = Date.now();
     let html = ds.map(r => {
         let tt;
-        if (r.trangThai === 'dat') tt = '<span class="badge bg-success px-2 py-2">✅ ĐẠT</span>';
+        if (r.trangThai === 'dat') tt = '<span class="badge bg-success px-2 py-2">✅ ĐẠT</span>'
+            + (typeof pdHuyHieu === 'function' ? pdHuyHieu(r.duyet, 'FAI', { date: r.date || faiXem.date, id: r.id, ca: r.ca, m: r.may, mold: r.moldId, kiem: { ten: (r.qc || {}).nguoiKiem, luc: (r.qc || {}).kiemLuc } }) : '');
         else if (r.trangThai === 'khong_dat') tt = '<span class="badge bg-danger px-2 py-2">❌ KHÔNG ĐẠT</span>'
             + (qcDu4M(act[`FAI_${r.id}_4m`]) ? '<br><small class="text-success">4M ✓</small>' : '<br><small class="text-warning">chưa có 4M</small>');
         else if (r.chuaChay) tt = `<span class="badge bg-secondary px-2 py-2">⏸ ${r.chuaChay.tuMes ? 'Máy tạm dừng' : 'Máy chưa chạy'}</span><br><small class="opacity-75">${r.chuaChay.lyDoDungMay ? (FAI_LY_DO_DUNG_MAY[r.chuaChay.lyDoDungMay] || {}).ten || '' : (r.chuaChay.tuMes ? 'theo PM ép nhựa' : 'QC báo')} ${dkGio(r.chuaChay.luc || 0)}</small>`;
@@ -842,12 +852,16 @@ async function faiLuuPhieu() {
         tab6: faiDangSua.chk ? { kq: faiDangSua.chk.kq, by: faiDangSua.chk.by || '', at: faiDangSua.chk.at || '' } : null
     };
     let trangThai = kq.dat ? 'dat' : 'khong_dat';
-    let up = { sx, qc, trangThai, lyDo: document.getElementById('faiLyDo').value };
+    // Mattel 17/12: lưu lại kết quả kiểm -> phê duyệt cũ (nếu có) mất hiệu lực, phải duyệt lại
+    let up = { sx, qc, trangThai, lyDo: document.getElementById('faiLyDo').value, duyet: null };
     try {
         await db.ref(`${FAI_PATH}/${date}/${id}`).update(cleanPayloadForFirebase(up));
     } catch (e) { alert('❌ Không lưu được phiếu: ' + e.message); return; }
     try { localStorage.setItem('qc_dk_ten_qc', nguoi); } catch (e) {}
     if (faiModal) faiModal.hide();
+    // Mattel 17/12: biểu BM-QC-02 đạt -> báo Trưởng QC + Trưởng SX phê duyệt (không đạt thì không gửi duyệt)
+    if (kq.dat && typeof pdBaoChoDuyet === 'function')
+        pdBaoChoDuyet('FAI', { date, id, ca: rec.ca, m: rec.may, mold: rec.moldId, soPhieu: rec.soPhieu, qc: nguoi, tenSP: sx.tenSP || '' });
     // Không đạt -> cảnh báo Zalo ngay
     if (!kq.dat && rec.trangThai !== 'khong_dat') {
         let nhom = faiNhom(rec.may);
@@ -1002,7 +1016,7 @@ ${dongMuc.join('')}
 ${dongThem.join('')}
 <tr><td><span class="k">备注</span><br>Ghi chú</td><td colspan="3">${e(qc.ghiChu)}</td></tr>
 <tr><td><span class="k">检验结果</span><br>Kết quả kiểm</td><td colspan="3" class="c" style="font-size:10pt;">合格 <b>Đạt</b> ${o(r.trangThai === 'dat')} &nbsp;&nbsp;&nbsp;&nbsp; 不合格 <b>Không đạt</b> ${o(r.trangThai === 'khong_dat')}</td></tr>
-<tr><td class="s" colspan="2"><span class="k">检查员</span><br>Nhân viên QC ký<br><span class="k">${e(qc.nguoiKiem)}${qc.kiemLuc ? ' · ' + dkGio(qc.kiemLuc) : ''}</span></td><td class="s"><span class="k">车间主管签署</span><br>Chủ quản BPSX ký</td><td class="s"><span class="k">核准人签署</span><br>Người phê duyệt ký</td></tr>
+<tr><td class="s" colspan="2"><span class="k">检查员</span><br>Nhân viên QC ký${typeof pdConDauKiemIn === 'function' && typeof pdApDungMay === 'function' && pdApDungMay(r.may) ? pdConDauKiemIn(qc.nguoiKiem, qc.kiemLuc) : `<br><span class="k">${e(qc.nguoiKiem)}${qc.kiemLuc ? ' · ' + dkGio(qc.kiemLuc) : ''}</span>`}</td><td class="s"><span class="k">车间主管签署</span><br>Chủ quản BPSX ký${typeof pdConDauIn === 'function' ? pdConDauIn((r.duyet || {}).SX) : ''}</td><td class="s"><span class="k">核准人签署</span><br>Người phê duyệt (Chủ quản QC) ký${typeof pdConDauIn === 'function' ? pdConDauIn((r.duyet || {}).QC) : ''}</td></tr>
 </table>
 <script>window.onload = () => { window.print(); };<\/script>
 </body></html>`;
@@ -1036,7 +1050,8 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                     SLDuaKiem: sx.slKiem || '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
                     NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
                     MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
-                    QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || ''
+                    QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || '',
+                    CQ_QC: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).QC) : '', CQ_SX: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).SX) : ''
                 });
                 // Ảnh đính kèm (NG theo từng mục kiểm + "Ảnh chung" không gắn mục nào) — (qc.anh || []), xem faiTaiAnhLen().
                 rowAnh.push((qc.anh || []).filter(a => a && a.url).map(a => ({ url: a.url, label: faiTenMuc(a.muc) })));
@@ -1049,7 +1064,8 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
         { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 },
         { key: 'Loai', label: 'Loại', wch: 14 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'KichThuoc', label: 'Kích thước', wch: 10 },
         { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
-        { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 }
+        { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 },
+        { key: 'CQ_QC', label: 'Chủ quản QC phê duyệt', wch: 24 }, { key: 'CQ_SX', label: 'Chủ quản SX phê duyệt', wch: 24 }
     ];
     // Cột ảnh động "Ảnh 1".."Ảnh N" — chỉ thêm khi có ít nhất 1 phiếu có ảnh (giữ nguyên mẫu cũ khi chưa ai đính ảnh).
     // Tối đa 6 ảnh/dòng (đủ dùng: mỗi mục kiểm chụp tối đa 4 ảnh, hiếm khi NG nhiều mục cùng lúc) — ảnh dư 6 sẽ không

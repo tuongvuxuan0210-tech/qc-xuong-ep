@@ -34,6 +34,7 @@
                             if (typeof mesKhoiDong === 'function') mesKhoiDong();
                                 if (typeof inKhoiDong === 'function') inKhoiDong();
                                 if (typeof dkKhoiDong === 'function') dkKhoiDong(); if (typeof faiKhoiDong === 'function') faiKhoiDong();
+                                if (typeof pdKhoiDong === 'function') pdKhoiDong();
                         } else {
                             currentUser = null;
                             // Kiểm tra phiên đăng nhập đã lưu để tự động duy trì đăng nhập
@@ -118,10 +119,15 @@
 
         function subscribeTabRealtime() {
             if (!isConnected || !db || !isEditMode) return;
-            let d1 = document.getElementById('tab1Date').value || getTodayISO();
+            // Tab 1 đã bỏ (15/12/2026) — #tab1Date không còn tồn tại trong DOM nữa, phải kiểm tra null
+            // trước khi đọc .value, nếu không cả hàm này sẽ crash ngay, kéo theo Tab 2 và mọi bước khởi
+            // động chạy SAU subscribeTabRealtime() trong onAuthStateChanged (mesKhoiDong/inKhoiDong/
+            // dkKhoiDong/faiKhoiDong) cũng không bao giờ được gọi.
+            let tab1DateEl = document.getElementById('tab1Date');
+            let d1 = tab1DateEl ? (tab1DateEl.value || getTodayISO()) : null;
             let d2 = document.getElementById('tab2Date').value || getTodayISO();
 
-            if (currentTab1DateListener !== d1) {
+            if (d1 && currentTab1DateListener !== d1) {
                 if (currentTab1DateListener) db.ref(`qc_tab1_store_v1/${currentTab1DateListener}`).off();
                 currentTab1DateListener = d1;
                 db.ref(`qc_tab1_store_v1/${d1}`).on('value', snapshot => {
