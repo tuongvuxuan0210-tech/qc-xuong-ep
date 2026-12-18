@@ -46,6 +46,8 @@ function dmHienDangNhap() {
 }
 async function dmDangNhap() {
     let nhap = document.getElementById('dmEmail').value.trim(), pwd = document.getElementById('dmPwd').value;
+    // Bàn phím điện thoại hay tự thêm dấu cách cuối khi gợi ý / dán mật khẩu
+    if (pwd.trim() !== pwd && pwd.trim()) pwd = pwd.trim();
     let email = typeof qcEmailTuTen === 'function' ? qcEmailTuTen(nhap) : nhap;
     let loi = document.getElementById('dmLoi'), nut = document.getElementById('dmBtnVao');
     loi.classList.add('d-none');
@@ -57,7 +59,21 @@ async function dmDangNhap() {
         try { localStorage.setItem('qc_saved_email', email); } catch (e) {}
         document.getElementById('dmPwd').value = '';
     } catch (e) {
-        loi.textContent = navigator.onLine === false ? '⚠️ Điện thoại đang mất mạng.' : '⚠️ Tài khoản hoặc mật khẩu không đúng.';
+        // Hiện đúng lý do + mã lỗi Firebase (trước chỉ báo chung "sai mật khẩu" nên không biết lỗi thật)
+        let ma = (e && e.code) || '', ly = {
+            'auth/invalid-login-credentials': 'Tài khoản hoặc mật khẩu không đúng.',
+            'auth/invalid-credential': 'Tài khoản hoặc mật khẩu không đúng.',
+            'auth/wrong-password': 'Mật khẩu không đúng.',
+            'auth/user-not-found': 'Không có tài khoản ' + email,
+            'auth/invalid-email': 'Tài khoản không hợp lệ: ' + email,
+            'auth/user-disabled': 'Tài khoản đã bị khóa.',
+            'auth/too-many-requests': 'Nhập sai nhiều lần, Firebase tạm khóa. Đợi vài phút rồi thử lại.',
+            'auth/network-request-failed': 'Không kết nối được máy chủ đăng nhập (mạng / trình duyệt chặn).',
+            'auth/operation-not-allowed': 'Firebase chưa bật đăng nhập bằng email/mật khẩu.'
+        }[ma];
+        if (navigator.onLine === false) ly = 'Điện thoại đang mất mạng.';
+        loi.textContent = '⚠️ ' + (ly || 'Không đăng nhập được: ' + ((e && e.message) || e)) + (ma ? ` [${ma}]` : '');
+        console.warn('Đăng nhập lỗi', email, e);
         loi.classList.remove('d-none');
     } finally { nut.disabled = false; nut.textContent = 'Đăng nhập'; }
 }
