@@ -1,0 +1,18 @@
+{
+  "name": "QC Hải Tân – Phê duyệt",
+  "short_name": "QC Duyệt",
+  "description": "Ký duyệt biểu QC (BM-QC-02, HT-Z-QR-08, BM-QC-03) trên điện thoại",
+  "id": "./duyet.html",
+  "start_url": "./duyet.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f5f9",
+  "theme_color": "#d97706",
+  "lang": "vi",
+  "icons": [
+    { "src": "icons/duyet-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/duyet-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/duyet-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
