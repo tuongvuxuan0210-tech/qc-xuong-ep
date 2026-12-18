@@ -212,6 +212,13 @@ function dkNgheDungMay() {
         if (typeof faiVeLaiTab2 === 'function') faiVeLaiTab2();
     }, err => console.warn('Không đọc được dữ liệu QC báo dừng máy', err));
 }
+// 18/12: máy có THỰC SỰ chạy trong ca này không – PM ép nhựa có ghi sản lượng ca này (hoặc QC nhập tay mã khuôn).
+// Mã khuôn chỉ "kế thừa" từ ngày trước (PM ép nhựa chưa có dòng nào cho ca này) thì coi là máy không chạy -> không nhắc Zalo.
+function dkMayCoChayCaNay(date, m, ca) {
+    if (typeof mesSyncActive === 'undefined' || !mesSyncActive) return true;   // không có PM ép nhựa -> giữ cách cũ
+    if (qcProdRecs(date, parseInt(m)).some(r => qcShiftMatch(r, ca) && r.moldId)) return true;
+    return !!dkKhuonTayCua(date, m, ca);
+}
 // Có dữ liệu từ PM ép nhựa không (không tính nhập tay)
 function dkCoKhuonPM(date, m, ca) {
     if (typeof mesSyncActive !== 'undefined' && mesSyncActive && qcProdRecs(date, parseInt(m)).some(r => qcShiftMatch(r, ca) && r.moldId)) return true;
@@ -1115,6 +1122,7 @@ async function dkNhacTick() {
                 let baoDung = dungMay[key];
                 if (baoDung && baoDung.mold === mold) continue;
                 if (dkHetKeHoach(date, m, ca)) continue;   // QC báo máy HẾT KẾ HOẠCH (còn hiệu lực từ ca trước)
+                if (!dkMayCoChayCaNay(date, m, ca)) continue;   // PM ép nhựa chưa ghi sản lượng ca này -> máy không chạy
                 let cur = nhac.cur[key];
                 if (!cur || cur.mold !== mold) {
                     // Lần đầu thấy trong ca -> tính hạn từ đầu ca; MES đổi sang khuôn khác -> tính hạn từ lúc này

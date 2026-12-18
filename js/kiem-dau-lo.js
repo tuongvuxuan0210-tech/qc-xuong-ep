@@ -267,6 +267,7 @@ async function faiTick() {
                 let mold = dkKhuonDangChay(date, m, ca);
                 if (!mold) continue;
                 if (typeof dkHetKeHoach === 'function' && dkHetKeHoach(date, m, ca)) continue;   // máy hết kế hoạch
+                if (typeof dkMayCoChayCaNay === 'function' && !dkMayCoChayCaNay(date, m, ca)) continue;   // không có sản lượng ca này
                 let cur = nhacCur[`M${m}_${ca}`];
                 let cuaKhuon = faiDsNgay(date).filter(r => parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
                 let coPhieuXoa = Object.values(faiStore[date] || {}).some(r => r && r.daXoa && parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
