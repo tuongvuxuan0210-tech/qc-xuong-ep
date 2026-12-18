@@ -65,9 +65,9 @@
         <div class="bg-white rounded-4 shadow-sm p-3">
             <div class="fw-bold mb-2">🔑 Đăng nhập tài khoản QC</div>
             <label class="small fw-bold">Tài khoản</label>
-            <input class="form-control form-control-lg mb-2" id="dmEmail" autocomplete="username" autocapitalize="characters" placeholder="VD: QCX2">
+            <input class="form-control form-control-lg mb-2" id="dmEmail" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="VD: QCX2">
             <label class="small fw-bold">Mật khẩu</label>
-            <input type="password" class="form-control form-control-lg mb-2" id="dmPwd" autocomplete="current-password"
+            <input type="password" class="form-control form-control-lg mb-2" id="dmPwd" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
                 onkeydown="if(event.key==='Enter') dmDangNhap()">
             <div class="text-danger small fw-bold d-none mb-2" id="dmLoi"></div>
             <button type="button" class="btn btn-3d-amber btn-lg w-100 fw-bold" id="dmBtnVao" onclick="dmDangNhap()">Đăng nhập</button>
@@ -105,6 +105,6 @@
     <script src="js/dieu-kien-ep.js?v=20261217k"></script>
     <script src="js/kiem-dau-lo.js?v=20261217k"></script>
     <script src="js/phe-duyet.js?v=20261217m"></script>
-    <script src="js/duyet-mobile.js?v=20261218a"></script>
+    <script src="js/duyet-mobile.js?v=20261218b"></script>
 </body>
 </html>
