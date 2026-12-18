@@ -22,6 +22,8 @@ const DK_PATH_CHUAN = 'qc_dk_ep_chuan_v1';
 const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
+// Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
+const DK_PHIEN_BAN = '2026-12-18c';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -1099,6 +1101,12 @@ async function dkNhacTick() {
             doc(`qc_tab1_store_v1/${date}`), doc(`qc_tab2_store_v1/${date}`), doc(`qc_tab3_actions_v1/${date}`), doc(`${DK_PATH_DUNG_MAY}/${date}`)
         ]);
         if (!nhac.cur) nhac.cur = {};
+        // Dữ liệu "báo dừng / hết kế hoạch" mới nhất (không phụ thuộc listener – trang máy gửi Zalo có thể chưa bật nghe)
+        if (!Object.keys(dkDungMay || {}).length) {
+            let tu = new Date(now - 7 * 86400000);
+            try { dkDungMay = (await db.ref(DK_PATH_DUNG_MAY).orderByKey().startAt(dkISO(tu)).once('value')).val() || {}; } catch (e) {}
+        }
+        dkDungMay[date] = dungMay;
         let log = nhac.log || {};
         let daNhac = id => !!log[getSafeFirebaseKey(id).replace(/\s+/g, '_')];
         let viec = { X1: { dk: [], h2: [], m4: [] }, X2: { dk: [], h2: [], m4: [] } };
@@ -1242,8 +1250,26 @@ async function qcCauNoiChay(tenMay) {
             if (r.committed) tin.push({ date, id, nhom: t.nhom, tenNhom: t.tenNhom, text: t.text });
         }
     }
-    await db.ref(`${DK_PATH_NHAC}/cau_noi`).set({ at: now, may: String(tenMay || 'AI Control').substring(0, 60) });
-    return Object.assign({ ok: true, tin }, qcCauNoiTrangThai());
+    await db.ref(`${DK_PATH_NHAC}/cau_noi`).set({ at: now, may: String(tenMay || 'AI Control').substring(0, 60), phienBan: DK_PHIEN_BAN });
+    let taiLai = await dkCanTaiLai(now);
+    if (taiLai) setTimeout(() => location.reload(), 3000);   // trả tin xong rồi mới tải lại trang
+    return Object.assign({ ok: true, tin, phienBan: DK_PHIEN_BAN, taiLai }, qcCauNoiTrangThai());
+}
+// Trang máy gửi Zalo mở liên tục nên vẫn chạy code cũ sau khi đẩy code mới lên -> 10 phút/lần so phiên bản trên máy chủ,
+// khác thì tải lại trang (tối đa 1 lần / 30 phút để không lặp vô hạn nếu máy chủ còn đệm bản cũ)
+let dkKiemBanLuc = 0;
+async function dkCanTaiLai(now) {
+    if (now - dkKiemBanLuc < 600000) return false;
+    dkKiemBanLuc = now;
+    try {
+        let lan = parseInt(localStorage.getItem('qc_tai_lai_luc') || '0') || 0;
+        if (now - lan < 1800000) return false;
+        let txt = await (await fetch('js/dieu-kien-ep.js?v=' + now, { cache: 'no-store' })).text();
+        let m = /const DK_PHIEN_BAN = '([^']+)'/.exec(txt);
+        if (!m || m[1] === DK_PHIEN_BAN) return false;
+        localStorage.setItem('qc_tai_lai_luc', String(now));
+        return true;
+    } catch (e) { return false; }
 }
 
 // Máy gửi Zalo báo kết quả: ok -> đã gửi; lỗi -> trả về hộp chờ (tối đa 3 lần)
