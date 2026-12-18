@@ -314,7 +314,9 @@
                             // QC tự báo máy đã dừng khi PM ép nhựa chưa kịp cập nhật trạng thái (xem dieu-kien-ep.js) –
                             // còn hiệu lực chỉ khi vẫn đúng mã khuôn lúc QC bấm báo dừng.
                             let dm = typeof dkDungMayHienTai === 'function' ? dkDungMayHienTai(date, m, shift) : null;
-                            let dungBtn = dm
+                            let dungBtn = dm && dm.lyDo === 'het_ke_hoach'
+                                ? `<button type="button" class="btn btn-xs btn-outline-secondary rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="QC báo HẾT KẾ HOẠCH lúc ${dkGio(dm.luc || 0)}${dm.boi ? ' – ' + escapeHtml(dm.boi) : ''}. Bấm khi máy chạy lại." onclick="dkBaoMayChayLai('${date}', ${m}, '${shift}')">⛔ Hết kế hoạch<br>bấm để chạy lại</button>`
+                                : dm
                                 ? `<button type="button" class="btn btn-xs btn-outline-success rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="QC báo dừng lúc ${dkGio(dm.luc || 0)}${dm.boi ? ' – ' + escapeHtml(dm.boi) : ''}. Bấm để báo máy đã chạy lại." onclick="dkBaoMayChayLai('${date}', ${m}, '${shift}')">✅ Đã báo dừng<br>bấm để chạy lại</button>`
                                 : `<button type="button" class="btn btn-xs btn-outline-danger rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="Dùng khi PM ép nhựa CHƯA cập nhật trạng thái nhưng máy thực tế đã dừng – tạm ngừng nhắc Zalo (điều kiện ép + kiểm 2h) cho máy này đến khi đổi mã khuôn hoặc bấm chạy lại." onclick="dkBaoDungMay('${date}', ${m}, '${shift}')">🛑 Báo máy dừng</button>`;
                             inspectorCellHtml = `<td rowspan="${slots.length}"><input type="text" class="form-control form-control-sm text-center fw-bold t2-shift-inspector text-info" value="${escapeHtml(shiftInspector)}" placeholder="QC Ca" data-shiftkey="${shiftKey}" data-shift="${shift}" data-machine="${m}" data-workshop="${getMachineWorkshop(m)}" oninput="onTab2InspectorChange('${shift}', this.value, ${m})">${dungBtn}</td>`;
@@ -493,6 +495,7 @@
             let danhSachThayDoiT2 = []; // thu thập các ô ĐÃ TỪNG LƯU TRÊN CLOUD bị sửa, để ghi nhật ký sửa
             const T2_NHAN_TRUONG = { moldId: 'Mã khuôn', colorCheck: 'Màu sắc', visual: 'Ngoại quan', dimension: 'Kích thước', mechanical: 'Lắp ráp', totalCheck: 'SL Kiểm', defectCheck: 'SL Lỗi', note: 'Ghi chú' };
             let rows = document.querySelectorAll('#tab2Tbody tr');
+            let daSuaKeys = []; // các ô kiểm 2h vừa lưu -> gửi sang phê duyệt (js/phe-duyet.js)
             rows.forEach(tr => {
                 if (tr.dataset.dirty !== '1') return; // chỉ dòng người dùng trên máy này vừa nhập
                 let moldEl = tr.querySelector('.t2-mold');
@@ -527,8 +530,12 @@
                         });
                     }
 
+                    let kp = key.split('_');
+                    daSuaKeys.push(key);
                     dayData[key] = {
                         ...existingRowData,
+                        luuLuc: Date.now(),
+                        luuBoi: dayData[`${kp[0]}_${kp[1]}_inspector`] || existingRowData.luuBoi || '',
                         moldId: moldVal,
                         colorCheck: colChk,
                         visual: vis,
@@ -588,6 +595,11 @@
                 db.ref(`qc_tab2_store_v1/${date}`).update(savedPayload)
                     .then(() => {
                         acknowledgeTabInputDrafts(2, date, savedPayload);
+                        // Phê duyệt BM-QC-03 theo từng lượt kiểm 2 giờ: chữ ký cũ của lượt vừa sửa mất hiệu lực + báo chờ duyệt
+                        if (typeof pdH2DaLuu === 'function' && daSuaKeys.length) {
+                            let k0 = daSuaKeys[0].split('_');
+                            pdH2DaLuu(date, daSuaKeys, dayData[`${k0[0]}_${k0[1]}_inspector`] || '').catch(e => console.warn('pdH2DaLuu', e));
+                        }
                         if (ngItemsTab2.length > 0) {
                             let tab2Alert = `🚨 [CẢNH BÁO QC TAB 2 - KIỂM TRA SẢN PHẨM THEO KHUNG GIỜ]\n` +
                                             `📅 Ngày: ${date}\n\n` +

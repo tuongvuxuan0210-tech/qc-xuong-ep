@@ -5,7 +5,8 @@
  * Các biểu cần 2 chữ ký duyệt sau khi QC kiểm trên phần mềm:
  *   - BM-QC-02  Kiểm hàng đầu tiên (Tab 1)       – duyệt theo từng phiếu, CỔNG SẢN XUẤT
  *   - HT-Z-QR-08 Điều kiện ép (Tab 4)            – duyệt theo từng lần QC xác nhận (máy + ca + khuôn), CỔNG SẢN XUẤT
- *   - BM-QC-03  SP ép định kỳ 2h (Tab 2)         – Chủ quản QC + Chủ quản SX ký xem xét theo ca + xưởng (không phải cổng)
+ *   - BM-QC-03  SP ép định kỳ 2h (Tab 2)         – từ 17/12: duyệt theo TỪNG LƯỢT KIỂM 2 GIỜ (khung giờ + xưởng), hiện ngay khi QC lưu
+ *                                                  giống kiểm hàng đầu tiên (không phải cổng). Bản cũ ký theo cả ca vẫn được hiển thị nếu đã ký.
  *   (BM-QC-06 Trộn liệu thuộc phần mềm MixControl, không nằm trong app này.)
  *
  * Luồng: QC lưu phiếu → app xếp tin Zalo "chờ duyệt" (gọi tên người duyệt của xưởng) → Chủ quản QC / Chủ quản SX
@@ -20,7 +21,8 @@
  * Firebase:
  *   qc_phe_duyet_v1/nguoi/{id}   = { ten, vaiTro: 'QC'|'SX', xuong: 'ALL'|'X1'|'X2', pin (băm), ngung, taoLuc }
  *   qc_phe_duyet_v1/cfg          = { batBuoc: bool, batDau: 'YYYY-MM-DD', capNhatBoi, capNhatLuc }
- *   qc_phe_duyet_v1/bm03/{date}/{Ngay|Dem}_{X1|X2}/{QC|SX} = chữ ký
+ *   qc_phe_duyet_v1/bm03/{date}/{Ngay|Dem}_{X1|X2}_{HHMM}/{QC|SX} = chữ ký theo lượt kiểm 2 giờ (HHMM = khung giờ, vd 0930)
+ *   qc_phe_duyet_v1/bm03/{date}/{Ngay|Dem}_{X1|X2}/{QC|SX}        = chữ ký cũ theo cả ca (trước 17/12)
  *   qc_fai_v1/{date}/{id}/duyet/{QC|SX}                      = chữ ký (BM-QC-02)
  *   qc_dk_ep_check_v1/{date}/M{m}_{ca}/{khuôn}/duyet/{QC|SX} = chữ ký (HT-Z-QR-08)
  *   Chữ ký = { ketQua: 'duyet'|'tu_choi', ten, nguoiId, vaiTro, luc, yKien, email }
@@ -99,9 +101,10 @@ function pdNgheCaHienTai() {
 }
 function pdNghe(date) {
     if (!date || pdNgheNgay[date] || !db) return;
-    pdNgay[date] = pdNgay[date] || { fai: null, dk: null, bm03: null };
+    pdNgay[date] = pdNgay[date] || { fai: null, dk: null, bm03: null, h2: null };
     let refs = [
-        [db.ref(`${FAI_PATH}/${date}`), 'fai'], [db.ref(`${DK_PATH_CHECK}/${date}`), 'dk'], [db.ref(`${PD_PATH}/bm03/${date}`), 'bm03']
+        [db.ref(`${FAI_PATH}/${date}`), 'fai'], [db.ref(`${DK_PATH_CHECK}/${date}`), 'dk'], [db.ref(`${PD_PATH}/bm03/${date}`), 'bm03'],
+        [db.ref(`qc_tab2_store_v1/${date}`), 'h2']
     ];
     refs.forEach(([r, k]) => r.on('value', s => { pdNgay[date][k] = s.val() || {}; pdVeLai(); }, e => console.warn('pd nghe', k, e)));
     pdNgheNgay[date] = refs.map(x => x[0]);
@@ -141,17 +144,70 @@ function pdDsViec() {
             });
         });
     });
-    // BM-QC-03: mỗi ca đã bắt đầu × mỗi xưởng (chỉ ca hiện tại + 1 ca trước)
-    let ht = dkCaHienTai(), caTruoc = dkCaHienTai(new Date(ht.batDau - 60000));
-    [caTruoc, ht].forEach(c => ['X1', 'X2'].forEach(x => {
-        let k = `${pdCaKey(c.ca)}_${x}`;
-        let duyet = ((pdNgay[c.date] || {}).bm03 || {})[k] || {};
-        ds.push({ loai: 'H2', date: c.date, ca: c.ca, xuong: x, khoa: k, duyet, m: 0, mold: '', qc: '', luc: c.batDau, kq: '',
-            moTa: `Biểu kiểm 2 giờ ${c.ca} – ${x === 'X1' ? 'Xưởng 1' : 'Xưởng 2'}`, dangChay: c === ht });
-    }));
+    // BM-QC-03 (17/12): mỗi LƯỢT KIỂM 2 GIỜ (khung giờ × xưởng) mà QC đã lưu = 1 biểu chờ duyệt, giống hàng đầu tiên
+    Object.keys(pdNgay).forEach(date => {
+        let o = pdNgay[date] || {}, t2 = o.h2 || {}, ky = o.bm03 || {};
+        ['Ca Ngày', 'Ca Đêm'].forEach(ca => (ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT).forEach(sl => ['X1', 'X2'].forEach(x => {
+            let rows = pdH2Dong(t2, ca, sl, x);
+            if (!rows.length) return;
+            let k = pdH2Khoa(ca, x, sl), ng = rows.filter(r => (r.overall || 'OK') !== 'OK');
+            let luc = Math.max(0, ...rows.map(r => r.luuLuc || 0)) || pdH2GioThuc(date, ca, sl);
+            let qc = (rows.find(r => r.luuBoi) || {}).luuBoi || t2[`M${rows[0].m}_${ca}_inspector`] || '';
+            ds.push({ loai: 'H2', date, ca, sl, xuong: x, khoa: k, duyet: ky[k] || {}, m: 0, mold: '', qc, luc,
+                kq: ng.length ? 'NG' : 'OK',
+                moTa: `Lượt kiểm ${sl} (${typeof getSlotRangeText === 'function' ? getSlotRangeText(sl) : sl}) · ${rows.length} máy${ng.length ? ' · ' + ng.length + ' máy NG' : ''}` });
+        })));
+        // Chữ ký cũ theo cả ca (trước 17/12): chỉ hiện lại khi đã có người ký, để không mất lịch sử
+        Object.keys(ky).filter(k => /^(Ngay|Dem)_X[12]$/.test(k)).forEach(k => {
+            let [c, x] = k.split('_'), ca = c === 'Dem' ? 'Ca Đêm' : 'Ca Ngày';
+            ds.push({ loai: 'H2', date, ca, xuong: x, khoa: k, duyet: ky[k] || {}, m: 0, mold: '', qc: '', luc: pdH2GioThuc(date, ca, ca === 'Ca Ngày' ? '07:30' : '19:30'), kq: '',
+                moTa: `Biểu kiểm 2 giờ cả ${ca} (ký theo cách cũ)`, caCu: true });
+        });
+    });
     return ds.filter(v => pdApDungXuong(v.loai === 'H2' ? v.xuong : pdXuongMay(v.m)));
 }
-function pdChoDuyet(v) { return !pdDuDuyet(v.duyet) && !(v.loai === 'H2' && v.dangChay); }
+function pdChoDuyet(v) { return !pdDuDuyet(v.duyet) && !v.caCu; }
+// BM-QC-03 – các dòng kiểm 2 giờ đã lưu của 1 khung giờ + xưởng
+function pdH2Khoa(ca, xuong, sl) { return `${pdCaKey(ca)}_${xuong}_${String(sl).replace(':', '')}`; }
+function pdH2Dong(t2, ca, sl, xuong) {
+    return QC_THU_TU_MAY.filter(m => m <= TOTAL_MACHINES && pdXuongMay(m) === xuong)
+        .map(m => { let r = (t2 || {})[`M${m}_${ca}_${sl}`]; return r && r.moldId ? Object.assign({ m, sl }, r) : null; }).filter(Boolean);
+}
+// Giờ thực của khung giờ (ca đêm sau 0h là ngày hôm sau) – dùng làm mốc khi dòng cũ chưa có giờ lưu
+function pdH2GioThuc(date, ca, sl) {
+    let [h, mi] = String(sl).split(':').map(n => parseInt(n) || 0), d = new Date(date + 'T00:00:00');
+    if (ca === 'Ca Đêm' && h < 12) d.setDate(d.getDate() + 1);
+    d.setHours(h, mi, 0, 0);
+    return d.getTime();
+}
+// Gọi từ Tab 2 ngay sau khi QC lưu: xóa chữ ký cũ của các lượt vừa sửa + báo Zalo chờ duyệt (mỗi lượt 1 tin)
+async function pdH2DaLuu(date, keys, qc) {
+    if (!db || !keys || !keys.length) return;
+    let nhom = {};
+    keys.forEach(key => {
+        let p = String(key).split('_'), m = parseInt(String(p[0]).replace(/\D/g, '')), ca = p[1], sl = p[2];
+        if (!m || !ca || !sl) return;
+        let x = pdXuongMay(m);
+        if (!pdApDungXuong(x)) return;
+        nhom[pdH2Khoa(ca, x, sl)] = { ca, sl, x };
+    });
+    for (let k of Object.keys(nhom)) {
+        let g = nhom[k];
+        try {
+            let cu = (await db.ref(`${PD_PATH}/bm03/${date}/${k}`).once('value')).val();
+            if (cu) {
+                await db.ref(`${PD_PATH}/bm03/${date}/${k}`).remove();
+                db.ref(`${PD_PATH}/nhatky/${date}`).push({ loai: 'H2', duongDan: `${PD_PATH}/bm03/${date}/${k}`, ketQua: 'huy_do_qc_sua', luc: Date.now(), email: pdEmail(), ten: qc || '' }).catch(() => {});
+            }
+        } catch (e) { console.warn('pdH2DaLuu', e); }
+        let t2 = (typeof tab2Store !== 'undefined' && tab2Store[date]) || {};
+        let rows = pdH2Dong(t2, g.ca, g.sl, g.x), ng = rows.filter(r => (r.overall || 'OK') !== 'OK');
+        pdZalo(g.x, `✍️ [CHỜ PHÊ DUYỆT – ${PD_LOAI.H2.ma} ${PD_LOAI.H2.ten}]\n📅 ${dkNgayNgan(date)} · ${g.ca} · Khung ${g.sl} · ${g.x === 'X1' ? 'Xưởng 1' : 'Xưởng 2'}\n` +
+            `👤 QC ${qc || ''}: ${rows.length} máy · ${ng.length ? `NG ${ng.length} máy (${ng.map(r => qcTenMay(r.m)).join(', ')})` : 'ĐẠT'}\n` +
+            `${pdTenGoi(g.x)}\n👉 Vào phần mềm QC → "✍️ Phê duyệt" để xem nội dung kiểm và ký.`);
+    }
+    pdVeLai();
+}
 
 // ===================== CỔNG SẢN XUẤT =====================
 // Lý do máy CHƯA ĐƯỢC SẢN XUẤT (chuỗi rỗng = được). Chỉ chặn khi Admin bật bắt buộc và từ ngày bắt đầu.
@@ -322,22 +378,23 @@ function pdVeBang() {
         .filter(v => pdXem.loc === 'ALL' ? true : pdChoDuyet(v));
     ds.sort((a, b) => (b.date.localeCompare(a.date)) || (b.luc || 0) - (a.luc || 0));
     let coNguoi = pdNguoiDs().length > 0;
-    let kyCot = v => pdKhoiChuKy(v.duyet, { nho: true, kiem: v.loai === 'H2' ? undefined : { ten: v.qc, luc: v.luc } }) +
+    let kyCot = v => pdKhoiChuKy(v.duyet, { nho: true, kiem: v.caCu ? undefined : { ten: v.qc, luc: v.luc } }) +
         ['QC', 'SX'].map(vt => v.duyet && v.duyet[vt] && v.duyet[vt].yKien ? `<div class="small fst-italic opacity-75">${vt === 'QC' ? 'CQ QC' : 'CQ SX'}: ${escapeHtml(v.duyet[vt].yKien)}</div>` : '').join('');
     let dong = ds.map((v, iv) => {
-        let x = v.loai === 'H2' ? { date: v.date, ca: v.ca, xuong: v.xuong, khoa: v.khoa }
+        let x = v.loai === 'H2' ? { date: v.date, ca: v.ca, xuong: v.xuong, khoa: v.khoa, sl: v.sl }
             : v.loai === 'FAI' ? { date: v.date, id: v.id, ca: v.ca, m: v.m, mold: v.mold }
             : { date: v.date, ca: v.ca, m: v.m, mold: v.mold };
         let arg = JSON.stringify(Object.assign({ loai: v.loai }, x)).replace(/'/g, '&#39;');
         let xem = v.loai === 'FAI' ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('FAI','${v.date}','${v.id}')">👁️</button>`
-            : v.loai === 'DK' ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('DK','${v.date}','${escapeHtml(v.ca)}',${v.m})">👁️</button>` : '';
+            : v.loai === 'DK' ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('DK','${v.date}','${escapeHtml(v.ca)}',${v.m})">👁️</button>`
+            : v.sl ? `<button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="pdXemPhieu('H2','${v.date}','${escapeHtml(v.ca)}','${v.sl}','${v.xuong}')">👁️</button>` : '';
         let soAnh = v.loai === 'FAI' ? ((v.rec && v.rec.qc && v.rec.qc.anh) || []).length : 0;
-        let kqHtml = (v.loai === 'H2' ? (v.dangChay ? '<span class="small opacity-75">ca đang chạy</span>' : '')
+        let kqHtml = (v.loai === 'H2' && !v.kq ? ''
             : `<span class="badge ${v.kq === 'NG' ? 'bg-danger' : 'bg-success'}">${v.kq === 'NG' ? '❌ NG' : '✅ ' + escapeHtml(v.kq || 'OK')}</span>`)
             + `<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-info py-0 px-2" style="font-size:11px;" onclick="pdMoNoiDung(${iv}, this)">📋 Nội dung kiểm${soAnh ? ` · 📷${soAnh}` : ''}</button></div>`;
         return `<tr class="${pdCoTuChoi(v.duyet) ? 'table-danger' : ''}">
             <td class="small fw-bold text-nowrap">${PD_LOAI[v.loai].ma}<br><span class="fw-normal opacity-75">${PD_LOAI[v.loai].ten}</span></td>
-            <td class="small text-nowrap">${dkNgayNgan(v.date)}<br>${escapeHtml(v.ca || '')}</td>
+            <td class="small text-nowrap">${dkNgayNgan(v.date)}<br>${escapeHtml(v.ca || '')}${v.sl ? `<br><b>⏰ ${v.sl}</b>` : ''}</td>
             <td class="fw-bold">${v.m ? qcOMay(v.m) : (v.xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2')}</td>
             <td class="text-start small"><div class="fw-bold text-warning">${escapeHtml(v.mold || '')}</div><div class="opacity-75">${escapeHtml(v.moTa || '')}</div>${v.qc ? `<div>👤 QC: ${escapeHtml(v.qc)} ${v.luc ? dkGio(v.luc) : ''}</div>` : ''}</td>
             <td>${kqHtml}</td>
@@ -381,7 +438,7 @@ function pdVeBang() {
             <tbody>${dong || '<tr><td colspan="6" class="small fst-italic">Không có biểu nào chờ duyệt.</td></tr>'}</tbody>
         </table></div>`;
 }
-function pdXemPhieu(loai, date, a, b) {
+function pdXemPhieu(loai, date, a, b, c) {
     let md = document.getElementById('pdModal');
     if (md && md.classList.contains('show')) bootstrap.Modal.getOrCreateInstance(md).hide();
     if (loai === 'FAI') { if (typeof faiNghe === 'function') faiNghe(date); setTimeout(() => faiMoPhieu(date, a), 300); }
@@ -389,7 +446,21 @@ function pdXemPhieu(loai, date, a, b) {
         if (typeof dkXem !== 'undefined') { dkXem.date = date; dkXem.ca = a; }
         if (typeof dkNgheCheck === 'function') dkNgheCheck();
         setTimeout(() => dkMoKiemTra(date, a, b), 500);
-    }
+    } else if (loai === 'H2') pdMoTab2(date, a, b, c);
+}
+// Mở Tab 2 đúng ngày + ca + khung giờ + xưởng của lượt kiểm 2 giờ
+function pdMoTab2(date, ca, sl, xuong) {
+    let nut = document.querySelector('[data-bs-target="#tab2PeriodicCheck"]');
+    if (nut) bootstrap.Tab.getOrCreateInstance(nut).show();
+    let o = document.getElementById('tab2Date');
+    if (o && o.value !== date) { o.value = date; if (typeof onDateChangedTab2 === 'function') onDateChangedTab2(); }
+    try {
+        if (typeof setTab2WorkshopFilter === 'function' && xuong) setTab2WorkshopFilter(xuong === 'X1' ? 'XUONG2' : 'XUONG1');   // bộ lọc dùng mã nội bộ: XUONG2 = Xưởng 1
+        if (typeof setTab2ShiftFilter === 'function') setTab2ShiftFilter(ca === 'Ca Đêm' ? 'DEM' : 'NGAY');
+        if (typeof setTab2SlotFilter === 'function' && sl) setTab2SlotFilter(sl);
+    } catch (e) { console.warn('pdMoTab2', e); }
+    let pane = document.getElementById('tab2PeriodicCheck');
+    if (pane) setTimeout(() => pane.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
 }
 
 // ===================== HỘP DUYỆT (chọn người + PIN) =====================
@@ -407,7 +478,7 @@ function pdMoDuyet(x) {
     document.getElementById('pdDuyetModalBody').innerHTML = `
         <div class="p-2 mb-2 rounded-3" style="border:1px solid #0284c7;">
             <div class="fw-bold">${PD_LOAI[x.loai].ma} · ${PD_LOAI[x.loai].ten}</div>
-            <div class="small">${dkNgayNgan(x.date)} · ${escapeHtml(x.ca || '')} · ${x.m ? escapeHtml(qcTenMayDu(x.m)) : (xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2')}${x.mold ? ' · Khuôn <b>' + escapeHtml(x.mold) + '</b>' : ''}</div>
+            <div class="small">${dkNgayNgan(x.date)} · ${escapeHtml(x.ca || '')}${x.sl ? ' · Khung <b>' + escapeHtml(x.sl) + '</b>' : ''} · ${x.m ? escapeHtml(qcTenMayDu(x.m)) : (xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2')}${x.mold ? ' · Khuôn <b>' + escapeHtml(x.mold) + '</b>' : ''}</div>
             ${v ? `<div class="small opacity-75">${escapeHtml(v.moTa || '')}${v.qc ? ' · QC: ' + escapeHtml(v.qc) : ''}${v.kq ? ' · KQ: ' + escapeHtml(v.kq) : ''}</div>` : ''}
         </div>
         <div class="p-2 mb-2 rounded-3" style="border:1px solid #f59e0b;">
@@ -418,7 +489,7 @@ function pdMoDuyet(x) {
             <input type="checkbox" class="form-check-input ms-0 me-2" id="pdDDaXem">
             <label class="form-check-label small fw-bold" for="pdDDaXem">Tôi đã xem nội dung kiểm tra${v && v.loai === 'FAI' ? ' và hình ảnh' : ''} ở trên (bắt buộc trước khi DUYỆT)</label>
         </div>
-        <div class="mb-2" style="overflow-x:auto;">${pdKhoiChuKy(v ? v.duyet : {}, { kiem: v && v.loai !== 'H2' ? { ten: v.qc, luc: v.luc } : undefined })}</div>
+        <div class="mb-2" style="overflow-x:auto;">${pdKhoiChuKy(v ? v.duyet : {}, { kiem: v && !v.caCu ? { ten: v.qc, luc: v.luc } : undefined })}</div>
         <label class="small fw-bold">Người phê duyệt</label>
         <select class="form-select form-select-sm fw-bold mb-2" id="pdDNguoi">
             ${ds.map(n => `<option value="${n.id}" ${localStorage.getItem('qc_pd_nguoi') === n.id ? 'selected' : ''}>${PD_VAI_TRO[n.vaiTro] || n.vaiTro} – ${escapeHtml(n.ten)}${n.pin ? '' : ' (chưa có PIN)'}</option>`).join('')}
@@ -465,7 +536,7 @@ async function pdKy(ketQua) {
     // Thông báo Zalo
     let duyet = (await db.ref(base).once('value')).val() || {};
     let xuong = x.loai === 'H2' ? x.xuong : pdXuongMay(x.m);
-    let dau = `${PD_LOAI[x.loai].ma} ${PD_LOAI[x.loai].ten}\n📅 ${dkNgayNgan(x.date)} · ${x.ca || ''}${x.m ? ' · ' + qcTenMay(x.m) : ''}${x.mold ? ' · Khuôn ' + x.mold : ''}`;
+    let dau = `${PD_LOAI[x.loai].ma} ${PD_LOAI[x.loai].ten}\n📅 ${dkNgayNgan(x.date)} · ${x.ca || ''}${x.sl ? ' · Khung ' + x.sl + ' · ' + (x.xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2') : ''}${x.m ? ' · ' + qcTenMay(x.m) : ''}${x.mold ? ' · Khuôn ' + x.mold : ''}`;
     if (ketQua === 'tu_choi')
         pdZalo(xuong, `❌ [PHÊ DUYỆT – TỪ CHỐI]\n${dau}\n✍️ ${PD_VAI_TRO[n.vaiTro]} ${n.ten}: ${yKien}` + (PD_LOAI[x.loai].cong ? `\n🔴 CHƯA ĐƯỢC SẢN XUẤT – QC/kỹ thuật xử lý rồi kiểm lại.` : ''));
     else if (pdDuDuyet(duyet)) {
@@ -502,12 +573,13 @@ async function pdNhacTick() {
     pdBusy = true;
     try {
         let now = Date.now(), ht = dkCaHienTai();
-        let ds = pdDsViec().filter(v => v.loai !== 'H2' && v.date === ht.date && v.ca === ht.ca && pdChoDuyet(v) && !pdCoTuChoi(v.duyet) && v.luc && now - v.luc > PD_NHAC_PHUT * 60000);
+        let ds = pdDsViec().filter(v => !v.caCu && v.date === ht.date && v.ca === ht.ca && pdChoDuyet(v) && !pdCoTuChoi(v.duyet) && v.luc && now - v.luc > PD_NHAC_PHUT * 60000);
         for (let v of ds) {
-            let id = `PD_${v.loai}_${v.m}_${v.ca}_${v.mold}_${v.luc}`;
+            let id = v.loai === 'H2' ? `PD_H2_${v.khoa}_${v.luc}` : `PD_${v.loai}_${v.m}_${v.ca}_${v.mold}_${v.luc}`;
             if (!(await dkNhacGiuCho(ht.date, id, now))) continue;
-            let xuong = pdXuongMay(v.m);
-            pdZalo(xuong, `⏰ [QUÁ ${PD_NHAC_PHUT} PHÚT CHƯA PHÊ DUYỆT – ${PD_LOAI[v.loai].ma}]\n📅 ${dkNgayNgan(v.date)} · ${v.ca} · ${qcTenMay(v.m)} · Khuôn ${v.mold}\n` +
+            let xuong = v.loai === 'H2' ? v.xuong : pdXuongMay(v.m);
+            let noi = v.loai === 'H2' ? `Khung ${v.sl} · ${xuong === 'X1' ? 'Xưởng 1' : 'Xưởng 2'}` : `${qcTenMay(v.m)} · Khuôn ${v.mold}`;
+            pdZalo(xuong, `⏰ [QUÁ ${PD_NHAC_PHUT} PHÚT CHƯA PHÊ DUYỆT – ${PD_LOAI[v.loai].ma}]\n📅 ${dkNgayNgan(v.date)} · ${v.ca} · ${noi}\n` +
                 pdThieuKy(v.duyet, PD_LOAI[v.loai].ten).join('\n') + `\n${pdTenGoi(xuong)}`);
         }
     } catch (e) { console.warn('pdNhacTick', e); }
@@ -678,8 +750,8 @@ async function pdNapNoiDungH2(v, elId) {
     if (!el) return;
     el.innerHTML = '<div class="small">⏳ Đang tải các lượt kiểm 2 giờ…</div>';
     try {
-        let d = (await db.ref(`qc_tab2_store_v1/${v.date}`).once('value')).val() || {};
-        let slots = v.ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT;
+        let d = ((pdNgay[v.date] || {}).h2) || (await db.ref(`qc_tab2_store_v1/${v.date}`).once('value')).val() || {};
+        let slots = v.sl ? [v.sl] : (v.ca === 'Ca Ngày' ? QC_SLOTS_DAY : QC_SLOTS_NIGHT);
         let dsMay = QC_THU_TU_MAY.filter(m => m <= TOTAL_MACHINES && pdXuongMay(m) === v.xuong);
         let rows = [];
         dsMay.forEach(m => slots.forEach(sl => { let r = d[`M${m}_${v.ca}_${sl}`]; if (r) rows.push(Object.assign({ m, sl }, r)); }));
@@ -689,6 +761,6 @@ async function pdNapNoiDungH2(v, elId) {
             <table ${PD_TBL}><thead><tr><th>Máy</th><th>Giờ</th><th>Khuôn</th><th>Màu</th><th>Ngoại quan</th><th>KT</th><th>Lắp ráp</th><th>SL kiểm/lỗi</th><th>Đánh giá</th><th>Ghi chú</th></tr></thead>
             <tbody>${rows.map(r => `<tr class="${(r.overall || 'OK') !== 'OK' ? 'table-danger' : ''}"><td>${qcTenMay(r.m)}</td><td>${r.sl}</td><td>${escapeHtml(r.moldId || '')}</td>
                 <td>${ok(r.colorCheck)}</td><td>${ok(r.visual)}</td><td>${ok(r.dimension)}</td><td>${ok(r.mechanical)}</td>
-                <td>${r.totalCheck || 0}/${r.defectCheck || 0}</td><td>${ok(r.overall)}</td><td>${escapeHtml(r.note || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="fst-italic">Chưa có lượt kiểm nào.</td></tr>'}</tbody></table>`;
+                <td>${r.totalCheck || 0}/${r.defectCheck || 0}</td><td>${ok(r.overall)}</td><td>${escapeHtml(r.note || '')}${r.driveUrl ? ` <a href="${escapeHtml(r.driveUrl)}" target="_blank" rel="noopener">📷 Ảnh</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="fst-italic">Chưa có lượt kiểm nào.</td></tr>'}</tbody></table>`;
     } catch (e) { el.innerHTML = '<span class="text-danger small">Không tải được: ' + escapeHtml(e.message) + '</span>'; }
 }

@@ -165,9 +165,28 @@ function dkKhuonTayCua(date, m, ca) {
 // mã khuôn đổi (lô hàng mới) thì tự hết hiệu lực, không để sót việc quên bật lại mà bịt nhắc của lô sau.
 function dkDungMayHienTai(date, m, ca) {
     let r = (dkDungMay[date] || {})[dkKhoaCaTay(m, ca)];
-    if (!r || !r.mold) return null;
     let moldNay = dkKhuonDangChay(date, m, ca);
-    return (moldNay && r.mold === moldNay) ? r : null;
+    if (r && r.mold && moldNay && r.mold === moldNay) return r;
+    if (r && r.lyDo === 'het_ke_hoach' && !r.mold) return r;
+    return dkHetKeHoach(date, m, ca);   // hết kế hoạch báo từ ca trước, vẫn đúng mã khuôn
+}
+// 18/12: máy HẾT KẾ HOẠCH (QC chọn ở phiếu hàng đầu tiên). Khác "báo dừng" thường: còn hiệu lực sang các ca sau
+// (trong 7 ngày đang nghe) cho tới khi máy đổi sang mã khuôn khác hoặc QC bấm chạy lại. Trả về bản ghi (kèm _date, _key) hoặc null.
+function dkHetKeHoach(date, m, ca) {
+    let moldNay = dkKhuonDangChay(date, m, ca), mk = `M${parseInt(m)}_`, out = null;
+    let caNay = `${date}|${String(ca).includes('Đêm') ? 'b' : 'a'}`;
+    Object.keys(dkDungMay || {}).forEach(d => {
+        let o = dkDungMay[d] || {};
+        Object.keys(o).forEach(k => {
+            let r = o[k];
+            if (!r || r.lyDo !== 'het_ke_hoach' || k.indexOf(mk) !== 0) return;
+            let caR = `${d}|${k.endsWith('_Dem') ? 'b' : 'a'}`;
+            if (caR > caNay) return;                                   // báo ở ca sau ca đang xét
+            if (r.mold && moldNay && r.mold !== moldNay) return;        // đã đổi khuôn -> hết hiệu lực
+            if (!out || (r.luc || 0) > (out.luc || 0)) out = Object.assign({ _date: d, _key: k }, r);
+        });
+    });
+    return out;
 }
 function dkBaoDungMay(date, m, ca) {
     if (!checkAuthOrAlert() || !db) return;
@@ -180,7 +199,10 @@ function dkBaoDungMay(date, m, ca) {
 }
 function dkBaoMayChayLai(date, m, ca) {
     if (!checkAuthOrAlert() || !db) return;
-    db.ref(`${DK_PATH_DUNG_MAY}/${date}/${dkKhoaCaTay(m, ca)}`).remove()
+    let hkh = dkHetKeHoach(date, m, ca), up = {};
+    up[`${date}/${dkKhoaCaTay(m, ca)}`] = null;
+    if (hkh) up[`${hkh._date}/${hkh._key}`] = null;   // hết kế hoạch báo từ ca trước cũng gỡ luôn
+    db.ref(DK_PATH_DUNG_MAY).update(up)
         .catch(e => alert('❌ Không xóa được: ' + e.message));
 }
 function dkNgheDungMay() {
@@ -1092,6 +1114,7 @@ async function dkNhacTick() {
                 // QC đã tự báo máy dừng (PM ép nhựa chưa kịp cập nhật trạng thái) cho đúng khuôn này -> bỏ qua.
                 let baoDung = dungMay[key];
                 if (baoDung && baoDung.mold === mold) continue;
+                if (dkHetKeHoach(date, m, ca)) continue;   // QC báo máy HẾT KẾ HOẠCH (còn hiệu lực từ ca trước)
                 let cur = nhac.cur[key];
                 if (!cur || cur.mold !== mold) {
                     // Lần đầu thấy trong ca -> tính hạn từ đầu ca; MES đổi sang khuôn khác -> tính hạn từ lúc này

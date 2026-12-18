@@ -55,7 +55,7 @@
                     catch (e) { dayData = {}; }
                 }
                 dayData = dayData || {};
-                // Mattel 17/12: chữ ký Chủ quản QC / SX xem xét biểu 2h theo ca + xưởng (chỉ xưởng áp dụng phê duyệt)
+                // Mattel 17/12: chữ ký Chủ quản QC / SX xem xét biểu 2h theo lượt kiểm (khung giờ) + xưởng (chỉ xưởng áp dụng phê duyệt)
                 let kyCa = {};
                 if (isConnected && db && typeof PD_PATH !== 'undefined') {
                     try { kyCa = (await db.ref(`${PD_PATH}/bm03/${date}`).once('value')).val() || {}; } catch (e) { kyCa = {}; }
@@ -70,7 +70,9 @@
                             if (!r) return; // bỏ ô chưa từng nhập khi xuất hồ sơ lưu trữ
                             if (maKhuonLoc && !String(r.moldId || '').toLowerCase().includes(maKhuonLoc)) return;
                             let xFactor = m <= 10 ? 'Xưởng 2' : 'Xưởng 1';
-                            let ky = kyCa[`${shift.includes('Đêm') ? 'Dem' : 'Ngay'}_${m <= 10 ? 'X2' : 'X1'}`] || {};
+                            // 17/12: ký theo từng lượt kiểm 2 giờ (…_HHMM); bản cũ ký cả ca vẫn đọc được
+                            let kCa = `${shift.includes('Đêm') ? 'Dem' : 'Ngay'}_${m <= 10 ? 'X2' : 'X1'}`;
+                            let ky = kyCa[`${kCa}_${slot.replace(':', '')}`] || kyCa[kCa] || {};
                             let kyT = k => (k && typeof pdKyText === 'function') ? pdKyText(k) : '';
                             rows.push({
                                 _m: m, CQ_QC: kyT(ky.QC), CQ_SX: kyT(ky.SX),

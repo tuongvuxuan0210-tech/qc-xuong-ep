@@ -40,8 +40,12 @@ const FAI_LY_DO_DUNG_MAY = {
     mat_dien:     { ten: 'Mất điện / sự cố điện' },
     cho_ky_thuat: { ten: 'Chờ kỹ thuật viên / bảo trì' },
     sai_mau:      { ten: 'Dừng xử lý sai màu' },
-    het_ca:       { ten: 'Hết giờ ca / hết việc' }
+    het_ca:       { ten: 'Hết giờ ca / hết việc' },
+    het_ke_hoach: { ten: 'Hết kế hoạch' }
 };
+// 18/12: "Hết kế hoạch" chọn ở ô Nguyên nhân đưa kiểm khi tạo phiếu: KHÔNG tạo phiếu, chỉ đánh dấu máy hết kế hoạch
+// -> ngừng mọi nhắc việc kiểm tra (hàng đầu tiên, điều kiện ép, kiểm 2h) cho máy đó cho tới khi đổi mã khuôn hoặc QC bấm chạy lại.
+const FAI_HET_KE_HOACH = 'het_ke_hoach';
 // 5 mục kiểm cố định của mẫu giấy
 const FAI_MUC = [
     { ma: 'ngoai',  ten: 'Ngoại quan', zh: '外观' },
@@ -262,6 +266,7 @@ async function faiTick() {
             for (let m = 1; m <= TOTAL_MACHINES; m++) {
                 let mold = dkKhuonDangChay(date, m, ca);
                 if (!mold) continue;
+                if (typeof dkHetKeHoach === 'function' && dkHetKeHoach(date, m, ca)) continue;   // máy hết kế hoạch
                 let cur = nhacCur[`M${m}_${ca}`];
                 let cuaKhuon = faiDsNgay(date).filter(r => parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
                 let coPhieuXoa = Object.values(faiStore[date] || {}).some(r => r && r.daXoa && parseInt(r.may) === m && r.ca === ca && r.moldId === mold);
@@ -303,6 +308,7 @@ async function faiTick() {
                 continue;
             }
             if (r.trangThai === 'cho' && r.chuaChay) continue;   // đang chờ QC tự bấm "▶ Đã chạy" sau khi kiểm tra xong
+            if (typeof dkHetKeHoach === 'function' && dkHetKeHoach(date, r.may, ca)) continue;   // máy hết kế hoạch -> không nhắc
             // phiếu của khuôn không còn chạy trên máy -> bỏ qua
             if (r.trangThai === 'cho' && dkKhuonDangChay(date, r.may, ca) && dkKhuonDangChay(date, r.may, ca) !== r.moldId) continue;
             let nhom = faiNhom(r.may).ma;
@@ -523,8 +529,9 @@ function faiTaoPhieuTay(date, ca, m, lyDo) {
     let el = dkTaoModal('faiTaoModal', '➕ TẠO PHIẾU KIỂM HÀNG ĐẦU TIÊN', '',
         `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
          <button type="button" class="btn btn-sm btn-3d-emerald px-4" onclick="faiLuuTaoTay()">Tạo phiếu</button>`);
-    // Xưởng mặc định: xưởng được phân quyền > xưởng của máy truyền vào > bộ lọc đang xem > để trống bắt buộc chọn
-    let xuong = xToi !== 'ALL' ? xToi : (m ? (parseInt(m) >= 11 ? 'X1' : 'X2') : (faiXem.xuong !== 'ALL' ? faiXem.xuong : ''));
+    // Xưởng mặc định: xưởng được phân quyền > xưởng của máy truyền vào > tên tài khoản phân xưởng (QCX1/QCX2)
+    // > xưởng chọn lần trước trên máy này > bộ lọc đang xem > để trống bắt buộc chọn
+    let xuong = xToi !== 'ALL' ? xToi : (m ? (parseInt(m) >= 11 ? 'X1' : 'X2') : (faiXuongTheoTaiKhoan() || faiXuongLanTruoc() || (faiXem.xuong !== 'ALL' ? faiXem.xuong : '')));
     let khoa = xToi !== 'ALL';
     let xOpts = ['X1', 'X2'].map(x => `<option value="${x}" ${x === xuong ? 'selected' : ''}>${x === 'X1' ? 'Xưởng 1 (M1–M11)' : 'Xưởng 2 (M1–M10)'}</option>`).join('');
     document.getElementById('faiTaoModalBody').innerHTML = `
@@ -537,7 +544,8 @@ function faiTaoPhieuTay(date, ca, m, lyDo) {
                 <option value="">— Chọn xưởng —</option>${xOpts}</select></div>
             <div class="col-6"><label class="small fw-bold">Máy</label><select class="form-select form-select-sm fw-bold" id="faiTMay" onchange="faiTGoiYKhuon()"></select></div>
             <div class="col-12"><label class="small fw-bold">Nguyên nhân đưa kiểm</label><select class="form-select form-select-sm" id="faiTLyDo">
-                ${faiLyDoChon().map(k => `<option value="${k}" ${k === (lyDo || 'len_khuon') ? 'selected' : ''}>${FAI_LY_DO[k].ten}</option>`).join('')}</select></div>
+                ${faiLyDoChon().map(k => `<option value="${k}" ${k === (lyDo || 'len_khuon') ? 'selected' : ''}>${FAI_LY_DO[k].ten}</option>`).join('')}
+                <option value="${FAI_HET_KE_HOACH}">⛔ Hết kế hoạch (ngừng nhắc kiểm tra máy này)</option></select></div>
             <div class="col-12"><label class="small fw-bold">Mã khuôn</label><input type="text" class="form-control form-control-sm fw-bold" id="faiTKhuon" list="moldOptionsList" placeholder="Tự lấy theo PM ép nhựa"></div>
         </div>`;
     faiTDoiXuong(m);
@@ -560,6 +568,13 @@ function faiTDoiXuong(mChon) {
     if (k && !mChon) k.value = '';
     faiTGoiYKhuon();
 }
+// Xưởng theo tên tài khoản phân xưởng: QCX1 -> X1, QCX2 -> X2 (dùng khi tài khoản chưa được Admin phân quyền xưởng)
+function faiXuongTheoTaiKhoan() {
+    let e = String((typeof pqEmailHienTai === 'function' && pqEmailHienTai()) || (currentUser && currentUser.email) || '').toLowerCase();
+    let k = /^[a-z]*x([12])[@._-]/.exec(e) || /^[a-z]*x([12])$/.exec(e.split('@')[0]);
+    return k ? 'X' + k[1] : '';
+}
+function faiXuongLanTruoc() { try { let x = localStorage.getItem('qc_fai_xuong'); return x === 'X1' || x === 'X2' ? x : ''; } catch (e) { return ''; } }
 function faiTGoiYKhuon() {
     let m = parseInt((document.getElementById('faiTMay') || {}).value), d = (document.getElementById('faiTNgay') || {}).value, ca = (document.getElementById('faiTCa') || {}).value;
     let k = document.getElementById('faiTKhuon');
@@ -571,6 +586,14 @@ async function faiLuuTaoTay() {
     let mold = document.getElementById('faiTKhuon').value.trim();
     let xuong = document.getElementById('faiTXuong').value;
     if (!xuong) { alert('⚠️ Chọn xưởng trước.'); return; }
+    try { localStorage.setItem('qc_fai_xuong', xuong); } catch (e) {}
+    if (lyDo === FAI_HET_KE_HOACH) {
+        if (!date || !m) { alert('⚠️ Chọn ngày và máy.'); return; }
+        if (pqXuongCuaMay(m) !== xuong) { alert('⚠️ Máy không thuộc xưởng đã chọn – chọn lại.'); return; }
+        let loiQ = pqKiemMay(m);
+        if (loiQ) { alert(loiQ); return; }
+        return faiBaoHetKeHoach(date, ca, m, mold);
+    }
     if (!date || !m || !mold) { alert('⚠️ Chọn ngày, máy và mã khuôn.'); return; }
     if (pqXuongCuaMay(m) !== xuong) { alert('⚠️ Máy không thuộc xưởng đã chọn – chọn lại.'); return; }
     let loiQuyen = pqKiemMay(m);
@@ -586,6 +609,26 @@ async function faiLuuTaoTay() {
         faiRender();
         faiMoPhieu(date, ref.key);
     } catch (e) { alert('❌ Không tạo được phiếu: ' + e.message); }
+}
+
+// Máy HẾT KẾ HOẠCH: ghi dấu vào nhánh "QC báo dừng máy" (dùng chung với nút 🛑 ở Tab 2) kèm lyDo = het_ke_hoach,
+// phiếu hàng đầu tiên đang chờ của máy trong ca chuyển "chưa chạy" -> bộ nhắc Zalo bỏ qua máy này.
+async function faiBaoHetKeHoach(date, ca, m, mold) {
+    mold = mold || (typeof dkKhuonDangChay === 'function' ? dkKhuonDangChay(date, m, ca) : '') || '';
+    let ai = (currentUser && currentUser.email) || '', now = Date.now();
+    try {
+        await db.ref(`${DK_PATH_DUNG_MAY}/${date}/${dkKhoaCaTay(m, ca)}`).set({ mold, luc: now, boi: ai, lyDo: FAI_HET_KE_HOACH });
+        let ds = faiDsNgay(date).filter(r => parseInt(r.may) === parseInt(m) && r.ca === ca && r.trangThai === 'cho' && !r.chuaChay);
+        for (let r of ds) await db.ref(`${FAI_PATH}/${date}/${r.id}`).update({ chuaChay: { luc: now, boi: ai, lyDoDungMay: FAI_HET_KE_HOACH } });
+    } catch (e) { alert('❌ Không lưu được: ' + e.message); return; }
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('faiTaoModal')).hide();
+    let nhom = faiNhom(m);
+    dkXepTinZalo(nhom.ma, `⛔ [HẾT KẾ HOẠCH – ${nhom.xuong}]\n📅 ${dkNgayNgan(date)} · ${ca} · ${qcTenMay(m)}${mold ? ' · Khuôn ' + mold : ''}\n` +
+        `👤 QC báo: ${ai}\n👉 Ngừng nhắc kiểm tra máy này cho tới khi đổi mã khuôn hoặc QC bấm "chạy lại" ở Tab 2.`)
+        .catch(e => console.warn('Không xếp được tin Zalo:', e));
+    if (typeof faiVeLaiTab2 === 'function') try { faiVeLaiTab2(); } catch (e) {}
+    faiRender();
+    alert(`✅ Đã báo ${qcTenMay(m)} HẾT KẾ HOẠCH – hệ thống ngừng nhắc kiểm tra máy này.`);
 }
 
 // ===================== 7. PHIẾU KIỂM =====================
@@ -690,8 +733,8 @@ async function faiMoPhieu(date, id) {
             <tbody>${kichThuoc.map(dongKT).join('')}</tbody>
         </table>` : `<div class="small opacity-75 mb-2">Khuôn chưa có mẫu kích thước – bấm "📏 Mẫu kiểm theo khuôn" ở Tab 7 để thêm (đo số, tự báo OK/NG).</div>`}
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2 p-2 border border-info rounded-3">
-            <span class="small fw-bold">📸 Ảnh lỗi:</span>
-            <span class="small opacity-75">bấm 📷 trên dòng mục kiểm bị lỗi, hoặc</span>
+            <span class="small fw-bold">📸 Hình ảnh:</span>
+            <span class="small opacity-75">bấm 📷 trên dòng mục kiểm để gắn ảnh cho mục đó, hoặc</span>
             <label class="btn btn-sm btn-outline-info rounded-pill m-0" style="cursor:pointer;">➕ Ảnh chung
                 <input type="file" accept="image/*" multiple style="display:none;" onchange="faiChonAnh(this, '')"></label>
             <div class="d-flex flex-wrap gap-2 w-100" id="faiAnh"></div>
