@@ -23,7 +23,7 @@ const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
 // Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
-const DK_PHIEN_BAN = '2026-12-18c';
+const DK_PHIEN_BAN = '2026-12-18d';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -1451,6 +1451,7 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     ThoiGian: r.at ? new Date(r.at).toLocaleString('vi-VN') : '', GhiChu: r.note || '',
                     // Mattel 17/12: chữ ký phê duyệt Chủ quản QC / Chủ quản SX (Xưởng 2)
                     CQ_QC: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).QC) : '', CQ_SX: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).SX) : '',
+                    _ky: r.duyet || null,
                     NG_ds: Array.isArray(r.ng) ? r.ng.join(',') : ''   // danh sách id thông số NG (ngoài dung sai) — dùng để tô đỏ ô trong sheet lưới BieuMauGoc
                 };
                 thongSo.forEach(p => {

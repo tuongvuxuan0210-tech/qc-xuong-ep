@@ -1110,7 +1110,9 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                     NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
                     MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
                     QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || '',
-                    CQ_QC: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).QC) : '', CQ_SX: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).SX) : ''
+                    CQ_QC: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).QC) : '', CQ_SX: typeof pdKyText === 'function' ? pdKyText((r.duyet || {}).SX) : '',
+                    _ky: r.duyet || null,   // 18/12: Excel vẽ con dấu duyệt như phần mềm (js/export-chuan.js)
+                    _anh: (qc.anh || []).filter(a => a && a.url).map(a => ({ url: a.url, label: faiTenMuc(a.muc) }))
                 });
                 // Ảnh đính kèm (NG theo từng mục kiểm + "Ảnh chung" không gắn mục nào) — (qc.anh || []), xem faiTaiAnhLen().
                 rowAnh.push((qc.anh || []).filter(a => a && a.url).map(a => ({ url: a.url, label: faiTenMuc(a.muc) })));
