@@ -36,6 +36,10 @@ const FAI_LY_DO = {
 const FAI_LY_DO_DUNG_MAY = {
     hong_may:     { ten: 'Hỏng máy' },
     het_nhua:     { ten: 'Hết nhựa' },
+    het_mau:      { ten: 'Hết màu (hạt màu / bột màu)' },
+    cho_say:      { ten: 'Chờ sấy liệu' },
+    cho_lieu:     { ten: 'Chờ cấp liệu / chờ trộn liệu' },
+    het_bao_bi:   { ten: 'Hết bao bì / vật tư phụ' },
     cho_khuon:    { ten: 'Chờ khuôn / thay khuôn' },
     mat_dien:     { ten: 'Mất điện / sự cố điện' },
     cho_ky_thuat: { ten: 'Chờ kỹ thuật viên / bảo trì' },
@@ -46,6 +50,9 @@ const FAI_LY_DO_DUNG_MAY = {
 // 18/12: "Hết kế hoạch" chọn ở ô Nguyên nhân đưa kiểm khi tạo phiếu: KHÔNG tạo phiếu, chỉ đánh dấu máy hết kế hoạch
 // -> ngừng mọi nhắc việc kiểm tra (hàng đầu tiên, điều kiện ép, kiểm 2h) cho máy đó cho tới khi đổi mã khuôn hoặc QC bấm chạy lại.
 const FAI_HET_KE_HOACH = 'het_ke_hoach';
+// 19/12: mọi lý do dừng máy (hết nhựa, hết màu, hỏng máy...) chọn được ngay ở ô Nguyên nhân đưa kiểm, giá trị 'dung:<lý do>'.
+// Giống "Hết kế hoạch": không tạo phiếu, đánh dấu máy dừng -> ngừng nhắc kiểm tra cho tới khi QC bấm chạy lại ở Tab 2 / đổi khuôn.
+const FAI_DUNG_TIEN_TO = 'dung:';
 // 5 mục kiểm cố định của mẫu giấy
 const FAI_MUC = [
     { ma: 'ngoai',  ten: 'Ngoại quan', zh: '外观' },
@@ -546,7 +553,9 @@ function faiTaoPhieuTay(date, ca, m, lyDo) {
             <div class="col-6"><label class="small fw-bold">Máy</label><select class="form-select form-select-sm fw-bold" id="faiTMay" onchange="faiTGoiYKhuon()"></select></div>
             <div class="col-12"><label class="small fw-bold">Nguyên nhân đưa kiểm</label><select class="form-select form-select-sm" id="faiTLyDo">
                 ${faiLyDoChon().map(k => `<option value="${k}" ${k === (lyDo || 'len_khuon') ? 'selected' : ''}>${FAI_LY_DO[k].ten}</option>`).join('')}
-                <option value="${FAI_HET_KE_HOACH}">⛔ Hết kế hoạch (ngừng nhắc kiểm tra máy này)</option></select></div>
+                <optgroup label="⏸ Máy dừng – không tạo phiếu, ngừng nhắc kiểm tra máy này">
+                ${Object.keys(FAI_LY_DO_DUNG_MAY).map(k => `<option value="${FAI_DUNG_TIEN_TO}${k}">${k === FAI_HET_KE_HOACH ? '⛔' : '⏸'} ${FAI_LY_DO_DUNG_MAY[k].ten}</option>`).join('')}
+                </optgroup></select></div>
             <div class="col-12"><label class="small fw-bold">Mã khuôn</label><input type="text" class="form-control form-control-sm fw-bold" id="faiTKhuon" list="moldOptionsList" placeholder="Tự lấy theo PM ép nhựa"></div>
         </div>`;
     faiTDoiXuong(m);
@@ -588,12 +597,13 @@ async function faiLuuTaoTay() {
     let xuong = document.getElementById('faiTXuong').value;
     if (!xuong) { alert('⚠️ Chọn xưởng trước.'); return; }
     try { localStorage.setItem('qc_fai_xuong', xuong); } catch (e) {}
-    if (lyDo === FAI_HET_KE_HOACH) {
+    if (lyDo === FAI_HET_KE_HOACH) lyDo = FAI_DUNG_TIEN_TO + FAI_HET_KE_HOACH;
+    if (lyDo.indexOf(FAI_DUNG_TIEN_TO) === 0) {
         if (!date || !m) { alert('⚠️ Chọn ngày và máy.'); return; }
         if (pqXuongCuaMay(m) !== xuong) { alert('⚠️ Máy không thuộc xưởng đã chọn – chọn lại.'); return; }
         let loiQ = pqKiemMay(m);
         if (loiQ) { alert(loiQ); return; }
-        return faiBaoHetKeHoach(date, ca, m, mold);
+        return faiBaoDungMayTaoTay(date, ca, m, mold, lyDo.slice(FAI_DUNG_TIEN_TO.length));
     }
     if (!date || !m || !mold) { alert('⚠️ Chọn ngày, máy và mã khuôn.'); return; }
     if (pqXuongCuaMay(m) !== xuong) { alert('⚠️ Máy không thuộc xưởng đã chọn – chọn lại.'); return; }
@@ -612,25 +622,31 @@ async function faiLuuTaoTay() {
     } catch (e) { alert('❌ Không tạo được phiếu: ' + e.message); }
 }
 
-// Máy HẾT KẾ HOẠCH: ghi dấu vào nhánh "QC báo dừng máy" (dùng chung với nút 🛑 ở Tab 2) kèm lyDo = het_ke_hoach,
-// phiếu hàng đầu tiên đang chờ của máy trong ca chuyển "chưa chạy" -> bộ nhắc Zalo bỏ qua máy này.
-async function faiBaoHetKeHoach(date, ca, m, mold) {
+// Máy DỪNG (hết kế hoạch / hết nhựa / hết màu / hỏng máy...) chọn khi tạo phiếu: ghi dấu vào nhánh "QC báo dừng máy"
+// (dùng chung với nút 🛑 ở Tab 2) kèm lyDo = khóa lý do; phiếu hàng đầu tiên đang chờ của máy trong ca chuyển "chưa chạy"
+// -> bộ nhắc Zalo bỏ qua máy này (cả các ca sau) cho tới khi QC bấm "chạy lại" ở Tab 2 hoặc máy đổi mã khuôn.
+async function faiBaoDungMayTaoTay(date, ca, m, mold, lyDoKey) {
+    lyDoKey = FAI_LY_DO_DUNG_MAY[lyDoKey] ? lyDoKey : FAI_HET_KE_HOACH;
+    let ten = FAI_LY_DO_DUNG_MAY[lyDoKey].ten, hkh = lyDoKey === FAI_HET_KE_HOACH;
     mold = mold || (typeof dkKhuonDangChay === 'function' ? dkKhuonDangChay(date, m, ca) : '') || '';
     let ai = (currentUser && currentUser.email) || '', now = Date.now();
     try {
-        await db.ref(`${DK_PATH_DUNG_MAY}/${date}/${dkKhoaCaTay(m, ca)}`).set({ mold, luc: now, boi: ai, lyDo: FAI_HET_KE_HOACH });
+        await db.ref(`${DK_PATH_DUNG_MAY}/${date}/${dkKhoaCaTay(m, ca)}`).set({ mold, luc: now, boi: ai, lyDo: lyDoKey });
         let ds = faiDsNgay(date).filter(r => parseInt(r.may) === parseInt(m) && r.ca === ca && r.trangThai === 'cho' && !r.chuaChay);
-        for (let r of ds) await db.ref(`${FAI_PATH}/${date}/${r.id}`).update({ chuaChay: { luc: now, boi: ai, lyDoDungMay: FAI_HET_KE_HOACH } });
+        for (let r of ds) await db.ref(`${FAI_PATH}/${date}/${r.id}`).update({ chuaChay: { luc: now, boi: ai, lyDoDungMay: lyDoKey } });
     } catch (e) { alert('❌ Không lưu được: ' + e.message); return; }
     bootstrap.Modal.getOrCreateInstance(document.getElementById('faiTaoModal')).hide();
     let nhom = faiNhom(m);
-    dkXepTinZalo(nhom.ma, `⛔ [HẾT KẾ HOẠCH – ${nhom.xuong}]\n📅 ${dkNgayNgan(date)} · ${ca} · ${qcTenMay(m)}${mold ? ' · Khuôn ' + mold : ''}\n` +
+    let tieuDe = hkh ? `⛔ [HẾT KẾ HOẠCH – ${nhom.xuong}]` : `⏸ [MÁY DỪNG – ${nhom.xuong}]`;
+    dkXepTinZalo(nhom.ma, `${tieuDe}\n📅 ${dkNgayNgan(date)} · ${ca} · ${qcTenMay(m)}${mold ? ' · Khuôn ' + mold : ''}\n` +
+        (hkh ? '' : `🔸 Lý do: ${ten}\n`) +
         `👤 QC báo: ${ai}\n👉 Ngừng nhắc kiểm tra máy này cho tới khi đổi mã khuôn hoặc QC bấm "chạy lại" ở Tab 2.`)
         .catch(e => console.warn('Không xếp được tin Zalo:', e));
     if (typeof faiVeLaiTab2 === 'function') try { faiVeLaiTab2(); } catch (e) {}
     faiRender();
-    alert(`✅ Đã báo ${qcTenMay(m)} HẾT KẾ HOẠCH – hệ thống ngừng nhắc kiểm tra máy này.`);
+    alert(`✅ Đã báo ${qcTenMay(m)} ${hkh ? 'HẾT KẾ HOẠCH' : 'DỪNG – ' + ten} – hệ thống ngừng nhắc kiểm tra máy này cho tới khi bấm "chạy lại" ở Tab 2.`);
 }
+function faiBaoHetKeHoach(date, ca, m, mold) { return faiBaoDungMayTaoTay(date, ca, m, mold, FAI_HET_KE_HOACH); }
 
 // ===================== 6b. TỶ LỆ TRỘN PHẾ THEO MIXCONTROL (19/12) =====================
 // MixControl (phần mềm trộn liệu) giữ chuẩn % phế tối đa theo từng mã hàng (catalog.tylePheMax, theo mẫu khách duyệt)

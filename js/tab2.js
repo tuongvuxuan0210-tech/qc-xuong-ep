@@ -314,7 +314,10 @@
                             // QC tự báo máy đã dừng khi PM ép nhựa chưa kịp cập nhật trạng thái (xem dieu-kien-ep.js) –
                             // còn hiệu lực chỉ khi vẫn đúng mã khuôn lúc QC bấm báo dừng.
                             let dm = typeof dkDungMayHienTai === 'function' ? dkDungMayHienTai(date, m, shift) : null;
-                            let dungBtn = dm && dm.lyDo === 'het_ke_hoach'
+                            let dmTen = dm && dm.lyDo && dm.lyDo !== 'het_ke_hoach' && typeof FAI_LY_DO_DUNG_MAY !== 'undefined' ? ((FAI_LY_DO_DUNG_MAY[dm.lyDo] || {}).ten || dm.lyDo) : '';
+                            let dungBtn = dmTen
+                                ? `<button type="button" class="btn btn-xs btn-outline-warning rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="QC báo dừng (${escapeHtml(dmTen)}) lúc ${dkGio(dm.luc || 0)}${dm.boi ? ' – ' + escapeHtml(dm.boi) : ''}. Bấm khi máy chạy lại." onclick="dkBaoMayChayLai('${date}', ${m}, '${shift}')">⏸ ${escapeHtml(dmTen)}<br>bấm để chạy lại</button>`
+                                : dm && dm.lyDo === 'het_ke_hoach'
                                 ? `<button type="button" class="btn btn-xs btn-outline-secondary rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="QC báo HẾT KẾ HOẠCH lúc ${dkGio(dm.luc || 0)}${dm.boi ? ' – ' + escapeHtml(dm.boi) : ''}. Bấm khi máy chạy lại." onclick="dkBaoMayChayLai('${date}', ${m}, '${shift}')">⛔ Hết kế hoạch<br>bấm để chạy lại</button>`
                                 : dm
                                 ? `<button type="button" class="btn btn-xs btn-outline-success rounded-pill mt-1 px-1 py-0 w-100" style="font-size:8.5px;" title="QC báo dừng lúc ${dkGio(dm.luc || 0)}${dm.boi ? ' – ' + escapeHtml(dm.boi) : ''}. Bấm để báo máy đã chạy lại." onclick="dkBaoMayChayLai('${date}', ${m}, '${shift}')">✅ Đã báo dừng<br>bấm để chạy lại</button>`

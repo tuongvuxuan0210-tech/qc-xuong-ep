@@ -23,7 +23,7 @@ const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
 // Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
-const DK_PHIEN_BAN = '2026-12-18d';
+const DK_PHIEN_BAN = '2026-12-19a';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -169,7 +169,7 @@ function dkDungMayHienTai(date, m, ca) {
     let r = (dkDungMay[date] || {})[dkKhoaCaTay(m, ca)];
     let moldNay = dkKhuonDangChay(date, m, ca);
     if (r && r.mold && moldNay && r.mold === moldNay) return r;
-    if (r && r.lyDo === 'het_ke_hoach' && !r.mold) return r;
+    if (r && r.lyDo && !r.mold) return r;   // dừng có lý do (hết kế hoạch, hết nhựa, hết màu...) báo khi chưa có khuôn
     return dkHetKeHoach(date, m, ca);   // hết kế hoạch báo từ ca trước, vẫn đúng mã khuôn
 }
 // 18/12: máy HẾT KẾ HOẠCH (QC chọn ở phiếu hàng đầu tiên). Khác "báo dừng" thường: còn hiệu lực sang các ca sau
@@ -181,7 +181,7 @@ function dkHetKeHoach(date, m, ca) {
         let o = dkDungMay[d] || {};
         Object.keys(o).forEach(k => {
             let r = o[k];
-            if (!r || r.lyDo !== 'het_ke_hoach' || k.indexOf(mk) !== 0) return;
+            if (!r || !r.lyDo || k.indexOf(mk) !== 0) return;   // 19/12: mọi lý do dừng chọn khi tạo phiếu đều kéo sang ca sau
             let caR = `${d}|${k.endsWith('_Dem') ? 'b' : 'a'}`;
             if (caR > caNay) return;                                   // báo ở ca sau ca đang xét
             if (r.mold && moldNay && r.mold !== moldNay) return;        // đã đổi khuôn -> hết hiệu lực
