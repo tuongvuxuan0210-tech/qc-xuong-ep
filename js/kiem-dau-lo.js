@@ -650,7 +650,7 @@ async function faiTaiMix() {
 }
 // Thời gian MixControl dạng "HH:MM:SS D/M/YYYY" -> ms
 function faiMixGio(s) {
-    let m = /(\d+):(\d+):(\d+)\s+(\d+)\/(\d+)\/(\d+)/.exec(String(s || ''));
+    let m = /(\d+):(\d+):(\d+),?\s*(\d+)\/(\d+)\/(\d+)/.exec(String(s || ''));
     return m ? new Date(+m[6], +m[5] - 1, +m[4], +m[1], +m[2], +m[3]).getTime() : 0;
 }
 async function faiNapPheMix(rec) {
