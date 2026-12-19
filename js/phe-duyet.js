@@ -751,7 +751,7 @@ function pdNoiDungFAI(r) {
         let ng = a.muc && muc[a.muc] && muc[a.muc].kq === 'KDAT';
         return { url: a.url, nhan: ten + (ng ? ' (NG)' : ''), ng };
     });
-    return `<div class="small mb-1"><b>${escapeHtml(sx.tenSP || sx.maSP || '')}</b> · Khách: ${escapeHtml(sx.khach || '—')} · Đơn: ${escapeHtml(sx.donHang || '—')} · Màu: ${escapeHtml(sx.mau || '—')} · SL đưa kiểm: <b>${escapeHtml(sx.slKiem || '—')}</b>
+    return `<div class="small mb-1"><b>${escapeHtml(sx.tenSP || sx.maSP || '')}</b> · Khách: ${escapeHtml(sx.khach || '—')} · Đơn: ${escapeHtml(sx.donHang || '—')} · Màu: ${escapeHtml(sx.mau || '—')} · SL đưa kiểm: <b>${escapeHtml(sx.slKiem || '—')}</b> · Tỷ lệ trộn phế: <b class="${sx.pheVuot ? 'text-danger' : ''}">${sx.tyLePhe !== undefined && sx.tyLePhe !== '' ? escapeHtml(sx.tyLePhe) + ' %' : '—'}</b>${sx.tyLePheMax !== undefined ? ` (chuẩn ≤ ${escapeHtml(sx.tyLePheMax)} %${sx.pheVuot ? ' – <b class="text-danger">VƯỢT CHUẨN</b>' : ''})` : ''}
         · Lý do: ${escapeHtml((typeof FAI_LY_DO !== 'undefined' && FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo || '')}</div>
         <table ${PD_TBL}><thead><tr><th>Mục kiểm</th><th style="width:90px;">Kết quả</th><th>Miêu tả lỗi</th></tr></thead><tbody>${dongMuc}</tbody></table>
         ${kt.length ? `<table ${PD_TBL}><thead><tr><th>Kích thước</th><th>Chuẩn</th><th>Đo</th><th></th></tr></thead><tbody>${kt.map(k =>

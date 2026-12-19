@@ -632,6 +632,65 @@ async function faiBaoHetKeHoach(date, ca, m, mold) {
     alert(`✅ Đã báo ${qcTenMay(m)} HẾT KẾ HOẠCH – hệ thống ngừng nhắc kiểm tra máy này.`);
 }
 
+// ===================== 6b. TỶ LỆ TRỘN PHẾ THEO MIXCONTROL (19/12) =====================
+// MixControl (phần mềm trộn liệu) giữ chuẩn % phế tối đa theo từng mã hàng (catalog.tylePheMax, theo mẫu khách duyệt)
+// và % phế thực tế của từng mẻ trộn. Mã hàng bên MixControl trùng mã khuôn của PM ép nhựa -> khớp theo mã khuôn.
+const FAI_MIX_URL = 'https://mixcontrol-server-production.up.railway.app/api/ty-le-phe';
+let faiMixData = null, faiMixLuc = 0, faiPheChuan = null;
+function faiKhoaTen(s) { return String(s || '').trim().toLowerCase().normalize('NFC').replace(/\s+/g, ' '); }
+async function faiTaiMix() {
+    if (faiMixData && Date.now() - faiMixLuc < 300000) return faiMixData;
+    let ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+    try {
+        let r = await fetch(FAI_MIX_URL, { signal: ctl.signal, cache: 'no-store' });
+        let j = await r.json();
+        if (j && j.ok) { faiMixData = j; faiMixLuc = Date.now(); }
+        return faiMixData;
+    } finally { clearTimeout(t); }
+}
+// Thời gian MixControl dạng "HH:MM:SS D/M/YYYY" -> ms
+function faiMixGio(s) {
+    let m = /(\d+):(\d+):(\d+)\s+(\d+)\/(\d+)\/(\d+)/.exec(String(s || ''));
+    return m ? new Date(+m[6], +m[5] - 1, +m[4], +m[1], +m[2], +m[3]).getTime() : 0;
+}
+async function faiNapPheMix(rec) {
+    let el = document.getElementById('faiPheMix');
+    faiPheChuan = null;
+    if (!el) return;
+    el.innerHTML = '<div class="small opacity-75">⏳ Đang lấy chuẩn tỷ lệ phế từ MixControl…</div>';
+    let d;
+    try { d = await faiTaiMix(); } catch (e) { d = null; }
+    if (!document.getElementById('faiPheMix')) return;
+    if (!d) { el.innerHTML = '<div class="small text-warning">⚠️ Không kết nối được MixControl – nhập tỷ lệ phế bằng tay.</div>'; return; }
+    let k = faiKhoaTen(rec.moldId), sp = faiKhoaTen((rec.sx || {}).tenSP);
+    let cat = (d.catalog || []).find(c => faiKhoaTen(c.ten) === k) || (sp ? (d.catalog || []).find(c => faiKhoaTen(c.ten) === sp) : null);
+    if (!cat) { el.innerHTML = `<div class="small text-warning">⚠️ MixControl chưa có mã hàng "${escapeHtml(rec.moldId || '')}" – nhập tỷ lệ phế bằng tay.</div>`; return; }
+    let max = cat.tylePheMax === null || cat.tylePheMax === undefined || cat.tylePheMax === '' ? null : Number(cat.tylePheMax);
+    // Mẻ trộn gần nhất của mã hàng (ưu tiên đúng máy) trong 3 ngày
+    let soMay = qcSoMay(rec.may), xuong = String(qcSoXuong(rec.may));
+    let tron = (d.tron || []).filter(h => faiKhoaTen(h.sanpham) === faiKhoaTen(cat.ten) && h.phe_pct !== null && h.phe_pct !== undefined)
+        .map(h => Object.assign({ _t: faiMixGio(h.thoigian), _dungMay: parseInt(String(h.may || '').replace(/\D/g, '')) === soMay && String(h.xuong || '') === xuong }, h))
+        .filter(h => !h._t || Date.now() - h._t < 3 * 86400000)
+        .sort((a, b) => (b._dungMay - a._dungMay) || (b._t - a._t));
+    let me = tron[0];
+    faiPheChuan = { khop: true, ten: cat.ten, max: max === null ? 0 : max, khongPhe: max === null, me };
+    let o = document.querySelector('#faiModalBody .fai-sx[data-f="tyLePhe"]');
+    if (o && o.value === '' && me) { o.value = String(me.phe_pct); }
+    el.innerHTML = `<div class="small p-2 rounded-3" style="border:1px dashed #0284c7;">🔗 <b>MixControl</b> · ${escapeHtml(cat.ten)} · Chuẩn phế tối đa: <b>${max === null ? '0 % (chưa có chuẩn – không được trộn phế)' : max + ' %'}</b>${cat.mauDuyetPhe ? ` <span class="opacity-75">(${escapeHtml(cat.mauDuyetPhe)})</span>` : ''}
+        ${me ? `<br>Mẻ trộn gần nhất: <b>${me.phe_pct} %</b> phế · ${escapeHtml(me.may || '')} · ${escapeHtml(me.thoigian || '')}${me._dungMay ? '' : ' <span class="text-warning">(khác máy)</span>'}` : '<br><span class="opacity-75">Chưa có mẻ trộn có phế trong 3 ngày.</span>'}
+        <span id="faiPheDanhGia"></span></div>`;
+    faiKiemPhe();
+}
+function faiKiemPhe() {
+    let el = document.getElementById('faiPheDanhGia'), o = document.querySelector('#faiModalBody .fai-sx[data-f="tyLePhe"]');
+    if (!el || !o || !faiPheChuan) return;
+    let v = faiSo(o.value);
+    if (o.value === '' || isNaN(v)) { el.innerHTML = ''; o.classList.remove('is-invalid', 'is-valid'); return; }
+    let vuot = v > faiPheChuan.max + 1e-9;
+    o.classList.toggle('is-invalid', vuot); o.classList.toggle('is-valid', !vuot);
+    el.innerHTML = vuot ? `<br><b class="text-danger">❌ ${v} % VƯỢT chuẩn tối đa ${faiPheChuan.max} %</b>` : `<br><b class="text-success">✅ ${v} % đạt chuẩn</b>`;
+}
+
 // ===================== 7. PHIẾU KIỂM =====================
 function faiMauKhuon(mold) { return faiMau[getSafeFirebaseKey(mold)] || {}; }
 function faiDanhSach(v) { return Array.isArray(v) ? v.filter(Boolean) : (v && typeof v === 'object' ? Object.values(v).filter(Boolean) : []); }
@@ -717,6 +776,8 @@ async function faiMoPhieu(date, id) {
             <div class="col-6 col-md-3"><label class="small">Màu · Nhựa</label><input class="form-control form-control-sm fai-sx" data-f="mau" value="${escapeHtml(sx.mau || '')}" placeholder="Màu"></div>
             <div class="col-6 col-md-3"><label class="small">&nbsp;</label><input class="form-control form-control-sm fai-sx" data-f="nhua" value="${escapeHtml(sx.nhua || '')}" placeholder="Nhựa"></div>
             <div class="col-6 col-md-3"><label class="small fw-bold">Số lượng đưa kiểm</label><input type="number" min="0" class="form-control form-control-sm fw-bold fai-sx" data-f="slKiem" value="${escapeHtml(String(sx.slKiem ?? ''))}"></div>
+            <div class="col-6 col-md-3"><label class="small fw-bold">Tỷ lệ trộn phế (%) <span class="text-danger">*</span></label><input type="number" min="0" max="100" step="0.1" class="form-control form-control-sm fw-bold fai-sx" data-f="tyLePhe" value="${escapeHtml(String(sx.tyLePhe ?? ''))}" placeholder="0 nếu không trộn" oninput="faiKiemPhe()"></div>
+            <div class="col-12" id="faiPheMix"></div>
             <div class="col-6 col-md-3"><label class="small fw-bold">Loại</label><select class="form-select form-select-sm fai-sx" data-f="loai">
                 <option value="TP" ${sx.loai !== 'BTP' ? 'selected' : ''}>Thành phẩm</option><option value="BTP" ${sx.loai === 'BTP' ? 'selected' : ''}>Bán thành phẩm</option></select></div>
             <div class="col-12 col-md-6"><label class="small fw-bold">Nguyên nhân đưa kiểm</label><select class="form-select form-select-sm" id="faiLyDo">
@@ -746,6 +807,7 @@ async function faiMoPhieu(date, id) {
         </div>`;
     faiVeAnh();
     faiTinhKetLuan();
+    faiNapPheMix(rec);
     faiModal = bootstrap.Modal.getOrCreateInstance(el);
     faiModal.show();
 }
@@ -878,6 +940,17 @@ async function faiLuuPhieu() {
     let sx = Object.assign({}, rec.sx || {});
     body.querySelectorAll('.fai-sx').forEach(i => { sx[i.dataset.f] = i.value.trim(); });
     if (!(parseInt(sx.slKiem) > 0)) { alert('⚠️ Nhập số lượng đưa kiểm.'); return; }
+    // 19/12: khách hàng yêu cầu kiểm tỷ lệ trộn phế (nhựa tái sinh) – bắt buộc nhập, 0 nếu không trộn
+    let phe = faiSo(sx.tyLePhe);
+    if (sx.tyLePhe === '' || isNaN(phe) || phe < 0 || phe > 100) { alert('⚠️ Nhập tỷ lệ trộn phế (%) từ 0 đến 100 (nhập 0 nếu không trộn phế).'); return; }
+    sx.tyLePhe = String(phe);
+    // Chuẩn tỷ lệ phế tối đa theo MixControl (mẫu khách duyệt)
+    let ch = faiPheChuan;
+    if (ch && ch.khop) {
+        sx.tyLePheMax = ch.max === null ? 0 : ch.max;
+        sx.pheVuot = phe > sx.tyLePheMax + 1e-9;
+        if (sx.pheVuot && !confirm(`⚠️ Tỷ lệ trộn phế ${phe}% VƯỢT chuẩn tối đa ${sx.tyLePheMax}% (MixControl – mẫu khách duyệt).\nVẫn lưu phiếu? Phiếu sẽ ghi "VƯỢT CHUẨN" để chủ quản xem xét.`)) return;
+    }
     let muc = {};
     FAI_MUC.forEach(m => { muc[m.ma] = { kq: faiDocKq(m.ma), loi: (body.querySelector(`.fai-loi[data-muc="${m.ma}"]`) || {}).value || '' }; });
     let thieuLoi = FAI_MUC.filter(m => muc[m.ma].kq === 'KDAT' && m.ma !== 'tsMay' && !muc[m.ma].loi.trim()).map(m => m.ten);
@@ -1042,7 +1115,7 @@ function faiTrangIn(r) {
 <tr><td class="l"><span class="k">生产组别</span><br>Tổ sản xuất</td><td>${e(sx.to)}</td><td class="l"><span class="k">客户名称</span><br>Tên khách hàng</td><td>${e(sx.khach)}</td></tr>
 <tr><td><span class="k">机台 / 模具编号</span><br>Máy số / Mã khuôn</td><td><b>${qcTenMayDu(r.may)}</b> / ${e(r.moldId)}</td><td><span class="k">订单编号</span><br>Mã số đơn hàng</td><td>${e(sx.donHang)}</td></tr>
 <tr><td><span class="k">产品名称</span><br>Tên sản phẩm</td><td>${e(sx.tenSP)}${sx.mau || sx.nhua ? `<br><span class="k">Màu: ${e(sx.mau)} · Nhựa: ${e(sx.nhua)}</span>` : ''}</td><td><span class="k">送检数量</span><br>Số lượng đưa kiểm</td><td><b>${e(sx.slKiem)}</b></td></tr>
-<tr><td colspan="2"><span class="k">成品</span> Thành phẩm ${o(sx.loai !== 'BTP')} &nbsp;&nbsp; <span class="k">半成品</span> Bán thành phẩm ${o(sx.loai === 'BTP')}</td><td colspan="2"></td></tr>
+<tr><td colspan="2"><span class="k">成品</span> Thành phẩm ${o(sx.loai !== 'BTP')} &nbsp;&nbsp; <span class="k">半成品</span> Bán thành phẩm ${o(sx.loai === 'BTP')}</td><td><span class="k">回料比例</span><br>Tỷ lệ trộn phế</td><td><b>${sx.tyLePhe !== undefined && sx.tyLePhe !== '' ? e(sx.tyLePhe) + ' %' : ''}</b>${sx.tyLePheMax !== undefined ? ` <span class="k">(chuẩn ≤ ${e(sx.tyLePheMax)} %)</span>` : ''}${sx.pheVuot ? ' <b style="color:#c00">VƯỢT CHUẨN</b>' : ''}</td></tr>
 <tr><td><span class="k">送检原因</span><br>Nguyên nhân đưa kiểm</td><td colspan="3">${faiLyDoChon().map(k => `${o(r.lyDo === k)} ${FAI_LY_DO[k].ten}`).join(' &nbsp; ')}</td></tr>
 <tr><td colspan="4" class="i">此部分由质检部分填写 – Hạng mục này dành cho bộ phận QC điền</td></tr>
 <tr><th>项目<br>Danh mục</th><th>检验项目<br>Mục kiểm tra</th><th style="width:15%;">判定<br>Nhận xét</th><th>不良描述<br>Miêu tả lỗi</th></tr>
@@ -1106,7 +1179,7 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                 rows.push({
                     _m: parseInt(r.may), Ngay: ngay, Ca: r.ca, SoPhieu: r.soPhieu, May: qcTenMayDu(r.may), MaKhuon: r.moldId, TenSP: sx.tenSP || '', KhachHang: sx.khach || '',
                     MaDon: sx.donHang || '', Mau: sx.mau || '', Nhua: sx.nhua || '', LyDo: (FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo,
-                    SLDuaKiem: sx.slKiem || '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
+                    SLDuaKiem: sx.slKiem || '', TyLePhe: sx.tyLePhe !== undefined && sx.tyLePhe !== '' ? Number(sx.tyLePhe) : '', ChuanPhe: sx.tyLePheMax !== undefined ? Number(sx.tyLePheMax) : '', PheVuot: sx.pheVuot ? 'VƯỢT CHUẨN' : '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
                     NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
                     MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
                     QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || '',
@@ -1122,7 +1195,7 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
     let columns = [
         { key: 'Ngay', label: 'Ngày', wch: 11 }, { key: 'Ca', label: 'Ca', wch: 9 }, { key: 'SoPhieu', label: 'Số phiếu', wch: 12 }, { key: 'May', label: 'Máy', wch: 12 },
         { key: 'MaKhuon', label: 'Mã khuôn', wch: 14 }, { key: 'TenSP', label: 'Tên SP', wch: 22 }, { key: 'KhachHang', label: 'Khách hàng', wch: 16 }, { key: 'MaDon', label: 'Mã đơn', wch: 14 },
-        { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 },
+        { key: 'Mau', label: 'Màu', wch: 10 }, { key: 'Nhua', label: 'Nhựa', wch: 10 }, { key: 'LyDo', label: 'Lý do', wch: 16 }, { key: 'SLDuaKiem', label: 'SL đưa kiểm', wch: 11 }, { key: 'TyLePhe', label: 'Tỷ lệ trộn phế (%)', wch: 12 }, { key: 'ChuanPhe', label: 'Chuẩn phế tối đa (%)', wch: 12 }, { key: 'PheVuot', label: 'Đánh giá phế', wch: 12 },
         { key: 'Loai', label: 'Loại', wch: 14 }, { key: 'NgoaiQuan', label: 'Ngoại quan', wch: 10 }, { key: 'MauSac', label: 'Màu sắc', wch: 9 }, { key: 'KichThuoc', label: 'Kích thước', wch: 10 },
         { key: 'LapRap', label: 'Lắp ráp', wch: 9 }, { key: 'ThongSoMay', label: 'Thông số máy', wch: 12 }, { key: 'MieuTaLoi', label: 'Miêu tả lỗi', wch: 30 },
         { key: 'KetQua', label: 'Kết quả', wch: 12 }, { key: 'QC', label: 'QC', wch: 14 }, { key: 'GioKiem', label: 'Giờ kiểm', wch: 10 }, { key: 'GhiChu', label: 'Ghi chú', wch: 26 },
