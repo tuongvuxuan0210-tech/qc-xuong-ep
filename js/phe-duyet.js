@@ -500,7 +500,39 @@ function pdMoDuyet(x) {
         <textarea class="form-control form-control-sm" id="pdDYKien" rows="2"></textarea>`;
     pdDangDuyet.kqQC = v ? v.kq : '';
     if (v && v.loai === 'H2') pdNapNoiDungH2(v, 'pdDNoiDung');
+    if (!v) pdNapBanGhiThieu(x);   // 19/12: biểu của ngày cũ (ngoài hôm nay + hôm qua) -> đọc thẳng từ Firebase
     bootstrap.Modal.getOrCreateInstance(el).show();
+}
+// Bản ghi QC chưa có trong bộ nhớ (bảng phê duyệt chỉ nghe hôm nay + hôm qua; mở "✍️ Duyệt" từ Tab 1 / Tab 4 cho ngày cũ)
+// -> đọc thẳng từ Firebase rồi hiện nội dung kiểm tra, đồng thời bắt đầu nghe ngày đó để bảng cập nhật chữ ký.
+async function pdNapBanGhiThieu(x) {
+    let el = document.getElementById('pdDNoiDung');
+    if (!el || !db) return;
+    el.innerHTML = '<div class="small">⏳ Đang tải nội dung kiểm tra…</div>';
+    try {
+        pdNghe(x.date);
+        let v = null;
+        if (x.loai === 'FAI') {
+            let r = (await db.ref(`${FAI_PATH}/${x.date}/${x.id}`).once('value')).val();
+            if (r) v = { loai: 'FAI', rec: r, date: x.date, id: x.id, ca: r.ca, m: parseInt(r.may), mold: r.moldId || '', duyet: r.duyet || {},
+                qc: (r.qc && r.qc.nguoiKiem) || '', luc: (r.qc && r.qc.kiemLuc) || r.taoLuc || 0, kq: r.trangThai === 'dat' ? 'ĐẠT' : (r.trangThai === 'khong_dat' ? 'NG' : '') };
+        } else if (x.loai === 'DK') {
+            let grp = (await db.ref(`${DK_PATH_CHECK}/${x.date}/M${parseInt(x.m)}_${x.ca}`).once('value')).val() || {};
+            let mk = getSafeFirebaseKey(x.mold);
+            let k = grp[mk] ? mk : Object.keys(grp).find(q => grp[q] && String(grp[q].moldId || q) === String(x.mold));
+            let r = k ? grp[k] : null;
+            if (r) v = { loai: 'DK', rec: r, date: x.date, ca: r.ca || x.ca, m: parseInt(r.may || x.m), mold: r.moldId || x.mold, duyet: r.duyet || {},
+                qc: r.by || '', luc: r.at ? new Date(r.at).getTime() : 0, kq: r.kq || '' };
+        } else if (x.loai === 'H2') {
+            let t2 = (await db.ref(`qc_tab2_store_v1/${x.date}`).once('value')).val() || {};
+            if (pdNgay[x.date]) pdNgay[x.date].h2 = pdNgay[x.date].h2 || t2;
+            v = { loai: 'H2', date: x.date, ca: x.ca, sl: x.sl, xuong: x.xuong, khoa: x.khoa, duyet: {}, m: 0 };
+            return pdNapNoiDungH2(v, 'pdDNoiDung');
+        }
+        if (!v) { el.innerHTML = '<span class="small opacity-75">Không tìm thấy bản ghi QC (có thể QC đã kiểm lại hoặc xóa).</span>'; return; }
+        el.innerHTML = pdNoiDungKiem(v);
+        if (pdDangDuyet && pdDangDuyet.date === x.date) pdDangDuyet.kqQC = v.kq;
+    } catch (e) { el.innerHTML = '<span class="text-danger small">Không tải được nội dung: ' + escapeHtml(e.message) + '</span>'; }
 }
 function pdDuongDanKy(x) {
     if (x.loai === 'FAI') return `${FAI_PATH}/${x.date}/${x.id}/duyet`;
