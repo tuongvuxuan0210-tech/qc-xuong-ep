@@ -70,7 +70,11 @@
                             if (!r) return; // bỏ ô chưa từng nhập khi xuất hồ sơ lưu trữ
                             if (maKhuonLoc && !String(r.moldId || '').toLowerCase().includes(maKhuonLoc)) return;
                             let xFactor = m <= 10 ? 'Xưởng 2' : 'Xưởng 1';
-                            let ky = kyCa[`${shift.includes('Đêm') ? 'Dem' : 'Ngay'}_${m <= 10 ? 'X2' : 'X1'}`] || {};
+                            // 19/12: từ 17/12 chữ ký BM-QC-03 lưu theo TỪNG LƯỢT kiểm 2 giờ: {Ngay|Dem}_{X1|X2}_{HHMM} (vd Ngay_X2_0930).
+                            // Bản cũ chỉ đọc khóa theo cả ca {Ngay|Dem}_{X1|X2} nên cột Chủ quản QC / SX luôn trống. Đọc khóa theo lượt trước,
+                            // không có mới lấy khóa cả ca (chữ ký cũ trước 17/12).
+                            let caK = shift.includes('Đêm') ? 'Dem' : 'Ngay', xK = m <= 10 ? 'X2' : 'X1';
+                            let ky = kyCa[`${caK}_${xK}_${String(slot).replace(':', '')}`] || kyCa[`${caK}_${xK}`] || {};
                             let kyT = k => (k && typeof pdKyText === 'function') ? pdKyText(k) : '';
                             rows.push({
                                 _m: m, CQ_QC: kyT(ky.QC), CQ_SX: kyT(ky.SX), _ky: (ky.QC || ky.SX) ? ky : null,
