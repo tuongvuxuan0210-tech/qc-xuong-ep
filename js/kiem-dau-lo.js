@@ -637,6 +637,8 @@ async function faiBaoHetKeHoach(date, ca, m, mold) {
 // và % phế thực tế của từng mẻ trộn. Mã hàng bên MixControl trùng mã khuôn của PM ép nhựa -> khớp theo mã khuôn.
 const FAI_MIX_URL = 'https://mixcontrol-server-production.up.railway.app/api/ty-le-phe';
 let faiMixData = null, faiMixLuc = 0, faiPheChuan = null;
+// Màu đang nhập trên phiếu (ô "Màu"), chưa có thì lấy màu lưu trong phiếu
+function faiValSX(f, rec) { let o = document.querySelector(`#faiModalBody .fai-sx[data-f="${f}"]`); return (o && o.value) || ((rec && rec.sx) || {})[f] || ''; }
 function faiKhoaTen(s) { return String(s || '').trim().toLowerCase().normalize('NFC').replace(/\s+/g, ' '); }
 async function faiTaiMix() {
     if (faiMixData && Date.now() - faiMixLuc < 300000) return faiMixData;
@@ -662,8 +664,15 @@ async function faiNapPheMix(rec) {
     try { d = await faiTaiMix(); } catch (e) { d = null; }
     if (!document.getElementById('faiPheMix')) return;
     if (!d) { el.innerHTML = '<div class="small text-warning">⚠️ Không kết nối được MixControl – nhập tỷ lệ phế bằng tay.</div>'; return; }
+    // 19/12: 1 khuôn có thể có nhiều mã hàng MixControl khác MÀU (vd JAZ-PKW4930-T08-01: giá pháo Y-942658 9% /
+    // chi tiết nối đùi Y-942657 8,5%) -> lấy các mã trùng khuôn (đúng tên hoặc "khuôn + mô tả"), ưu tiên đúng màu phiếu.
     let k = faiKhoaTen(rec.moldId), sp = faiKhoaTen((rec.sx || {}).tenSP);
-    let cat = (d.catalog || []).find(c => faiKhoaTen(c.ten) === k) || (sp ? (d.catalog || []).find(c => faiKhoaTen(c.ten) === sp) : null);
+    let gonMau = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let mauPhieu = gonMau(faiValSX('mau', rec));
+    let ungVien = (d.catalog || []).filter(c => { let t = faiKhoaTen(c.ten); return k && (t === k || t.startsWith(k + ' ')); });
+    let cat = (mauPhieu && ungVien.find(c => gonMau(c.mau) === mauPhieu))
+        || ungVien.find(c => faiKhoaTen(c.ten) === k) || ungVien[0]
+        || (sp ? (d.catalog || []).find(c => faiKhoaTen(c.ten) === sp) : null);
     if (!cat) { el.innerHTML = `<div class="small text-warning">⚠️ MixControl chưa có mã hàng "${escapeHtml(rec.moldId || '')}" – nhập tỷ lệ phế bằng tay.</div>`; return; }
     let max = cat.tylePheMax === null || cat.tylePheMax === undefined || cat.tylePheMax === '' ? null : Number(cat.tylePheMax);
     // Mẻ trộn gần nhất của mã hàng (ưu tiên đúng máy) trong 3 ngày
