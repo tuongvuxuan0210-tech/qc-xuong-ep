@@ -671,6 +671,30 @@ function faiMixGio(s) {
     let m = /(\d+):(\d+):(\d+),?\s*(\d+)\/(\d+)\/(\d+)/.exec(String(s || ''));
     return m ? new Date(+m[6], +m[5] - 1, +m[4], +m[1], +m[2], +m[3]).getTime() : 0;
 }
+// 19/12: tra MixControl cho 1 phiếu (không đụng màn hình) – dùng chung cho hộp phiếu và lúc XUẤT EXCEL.
+// 1 khuôn có thể có nhiều mã hàng MixControl khác MÀU (vd JAZ-PKW4930-T08-01: giá pháo Y-942658 9% /
+// chi tiết nối đùi Y-942657 8,5%) -> lấy các mã trùng khuôn (đúng tên hoặc "khuôn + mô tả"), ưu tiên đúng màu phiếu.
+// Mẻ trộn: lấy mẻ gần nhất TRƯỚC giờ kiểm của phiếu (trong 3 ngày), ưu tiên đúng máy.
+// MixControl đánh số xưởng NGƯỢC với PM QC: MixControl xưởng "1" = Xưởng 2 (M1–M10), "2" = Xưởng 1.
+function faiTraPheMix(rec, d, mauNhap) {
+    if (!d || !rec) return null;
+    let k = faiKhoaTen(rec.moldId), sp = faiKhoaTen((rec.sx || {}).tenSP);
+    let gonMau = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let mauPhieu = gonMau(mauNhap !== undefined ? mauNhap : (rec.sx || {}).mau);
+    let ungVien = (d.catalog || []).filter(c => { let t = faiKhoaTen(c.ten); return k && (t === k || t.startsWith(k + ' ')); });
+    let cat = (mauPhieu && ungVien.find(c => gonMau(c.mau) === mauPhieu))
+        || ungVien.find(c => faiKhoaTen(c.ten) === k) || ungVien[0]
+        || (sp ? (d.catalog || []).find(c => faiKhoaTen(c.ten) === sp) : null);
+    if (!cat) return null;
+    let max = cat.tylePheMax === null || cat.tylePheMax === undefined || cat.tylePheMax === '' ? null : Number(cat.tylePheMax);
+    let moc = ((rec.qc || {}).kiemLuc) || rec.taoLuc || Date.now();
+    let soMay = qcSoMay(rec.may), xuongMix = qcSoXuong(rec.may) === 2 ? '1' : '2';
+    let me = (d.tron || []).filter(h => faiKhoaTen(h.sanpham) === faiKhoaTen(cat.ten) && h.phe_pct !== null && h.phe_pct !== undefined)
+        .map(h => Object.assign({ _t: faiMixGio(h.thoigian), _dungMay: parseInt(String(h.may || '').replace(/\D/g, '')) === soMay && String(h.xuong || '') === xuongMix }, h))
+        .filter(h => !h._t || (h._t <= moc + 3600000 && moc - h._t < 3 * 86400000))
+        .sort((a, b) => (b._dungMay - a._dungMay) || (b._t - a._t))[0];
+    return { cat, ten: cat.ten, max: max === null ? 0 : max, khongPhe: max === null, me };
+}
 async function faiNapPheMix(rec) {
     let el = document.getElementById('faiPheMix');
     faiPheChuan = null;
@@ -680,25 +704,10 @@ async function faiNapPheMix(rec) {
     try { d = await faiTaiMix(); } catch (e) { d = null; }
     if (!document.getElementById('faiPheMix')) return;
     if (!d) { el.innerHTML = '<div class="small text-warning">⚠️ Không kết nối được MixControl – nhập tỷ lệ phế bằng tay.</div>'; return; }
-    // 19/12: 1 khuôn có thể có nhiều mã hàng MixControl khác MÀU (vd JAZ-PKW4930-T08-01: giá pháo Y-942658 9% /
-    // chi tiết nối đùi Y-942657 8,5%) -> lấy các mã trùng khuôn (đúng tên hoặc "khuôn + mô tả"), ưu tiên đúng màu phiếu.
-    let k = faiKhoaTen(rec.moldId), sp = faiKhoaTen((rec.sx || {}).tenSP);
-    let gonMau = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    let mauPhieu = gonMau(faiValSX('mau', rec));
-    let ungVien = (d.catalog || []).filter(c => { let t = faiKhoaTen(c.ten); return k && (t === k || t.startsWith(k + ' ')); });
-    let cat = (mauPhieu && ungVien.find(c => gonMau(c.mau) === mauPhieu))
-        || ungVien.find(c => faiKhoaTen(c.ten) === k) || ungVien[0]
-        || (sp ? (d.catalog || []).find(c => faiKhoaTen(c.ten) === sp) : null);
-    if (!cat) { el.innerHTML = `<div class="small text-warning">⚠️ MixControl chưa có mã hàng "${escapeHtml(rec.moldId || '')}" – nhập tỷ lệ phế bằng tay.</div>`; return; }
-    let max = cat.tylePheMax === null || cat.tylePheMax === undefined || cat.tylePheMax === '' ? null : Number(cat.tylePheMax);
-    // Mẻ trộn gần nhất của mã hàng (ưu tiên đúng máy) trong 3 ngày
-    let soMay = qcSoMay(rec.may), xuong = String(qcSoXuong(rec.may));
-    let tron = (d.tron || []).filter(h => faiKhoaTen(h.sanpham) === faiKhoaTen(cat.ten) && h.phe_pct !== null && h.phe_pct !== undefined)
-        .map(h => Object.assign({ _t: faiMixGio(h.thoigian), _dungMay: parseInt(String(h.may || '').replace(/\D/g, '')) === soMay && String(h.xuong || '') === xuong }, h))
-        .filter(h => !h._t || Date.now() - h._t < 3 * 86400000)
-        .sort((a, b) => (b._dungMay - a._dungMay) || (b._t - a._t));
-    let me = tron[0];
-    faiPheChuan = { khop: true, ten: cat.ten, max: max === null ? 0 : max, khongPhe: max === null, me };
+    let kq = faiTraPheMix(rec, d, faiValSX('mau', rec));
+    if (!kq) { el.innerHTML = `<div class="small text-warning">⚠️ MixControl chưa có mã hàng "${escapeHtml(rec.moldId || '')}" – nhập tỷ lệ phế bằng tay.</div>`; return; }
+    let cat = kq.cat, me = kq.me, max = kq.khongPhe ? null : kq.max;
+    faiPheChuan = { khop: true, ten: kq.ten, max: kq.max, khongPhe: kq.khongPhe, me };
     let o = document.querySelector('#faiModalBody .fai-sx[data-f="tyLePhe"]');
     if (o && o.value === '' && me) { o.value = String(me.phe_pct); }
     el.innerHTML = `<div class="small p-2 rounded-3" style="border:1px dashed #0284c7;">🔗 <b>MixControl</b> · ${escapeHtml(cat.ten)} · Chuẩn phế tối đa: <b>${max === null ? '0 % (chưa có chuẩn – không được trộn phế)' : max + ' %'}</b>${cat.mauDuyetPhe ? ` <span class="opacity-75">(${escapeHtml(cat.mauDuyetPhe)})</span>` : ''}
@@ -1190,6 +1199,9 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
     let loLoc = (loLocRaw || '').toLowerCase();
     let rows = [];
     let rowAnh = []; // song song với rows — mỗi phần tử là mảng {url,label} ảnh (NG theo từng mục + "Ảnh chung") của đúng dòng đó
+    // 19/12: phiếu chưa lưu tỷ lệ trộn phế -> tra MixControl lúc xuất (chỉ đọc, không ghi vào phiếu, giữ chữ ký duyệt)
+    let mix = null;
+    try { mix = await faiTaiMix(); } catch (e) { console.warn('Không tải được MixControl khi xuất', e); }
     let d = new Date(tu + 'T00:00:00'), end = new Date(toi + 'T00:00:00'), dem = 0;
     while (d <= end && dem < 93) {
         let ngay = dkISO(d), ds = {};
@@ -1201,10 +1213,18 @@ async function faiLayDuLieuXuat(tu, toi, maHangLocRaw, loLocRaw) {
                 if (loLoc && !String(sx.donHang || '').toLowerCase().includes(loLoc)) return;
                 let t = v => v === 'DAT' ? 'Đạt' : v === 'KDAT' ? 'Không đạt' : '';
                 let loi = FAI_MUC.filter(m => (muc[m.ma] || {}).loi).map(m => `${m.ten}: ${muc[m.ma].loi}`).join('; ');
+                let ph = (sx.tyLePhe !== undefined && sx.tyLePhe !== '')
+                    ? { v: Number(sx.tyLePhe), max: sx.tyLePheMax, vuot: !!sx.pheVuot, nguon: '' } : null;
+                if (!ph && r.trangThai !== 'cho') {
+                    let m = faiTraPheMix(r, mix);
+                    if (m && m.me) ph = { v: Number(m.me.phe_pct), max: m.max, vuot: Number(m.me.phe_pct) > m.max + 1e-9, nguon: ' (MixControl)' };
+                    else if (m) ph = { v: '', max: m.max, vuot: false, nguon: '' };
+                }
                 rows.push({
                     _m: parseInt(r.may), Ngay: ngay, Ca: r.ca, SoPhieu: r.soPhieu, May: qcTenMayDu(r.may), MaKhuon: r.moldId, TenSP: sx.tenSP || '', KhachHang: sx.khach || '',
                     MaDon: sx.donHang || '', Mau: sx.mau || '', Nhua: sx.nhua || '', LyDo: (FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo,
-                    SLDuaKiem: sx.slKiem || '', TyLePhe: sx.tyLePhe !== undefined && sx.tyLePhe !== '' ? Number(sx.tyLePhe) : '', ChuanPhe: sx.tyLePheMax !== undefined ? Number(sx.tyLePheMax) : '', PheVuot: sx.pheVuot ? 'VƯỢT CHUẨN' : '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
+                    SLDuaKiem: sx.slKiem || '', TyLePhe: ph && ph.v !== '' ? ph.v : '', ChuanPhe: ph && ph.max !== undefined && ph.max !== null ? Number(ph.max) : '',
+                    PheVuot: ph && ph.v !== '' ? (ph.vuot ? 'VƯỢT CHUẨN' : 'Đạt') + ph.nguon : '', Loai: sx.loai === 'BTP' ? 'Bán thành phẩm' : 'Thành phẩm',
                     NgoaiQuan: t((muc.ngoai || {}).kq), MauSac: t((muc.mau || {}).kq), KichThuoc: t((muc.kt || {}).kq), LapRap: t((muc.lapRap || {}).kq), ThongSoMay: t((muc.tsMay || {}).kq),
                     MieuTaLoi: loi, KetQua: r.trangThai === 'dat' ? 'ĐẠT' : r.trangThai === 'khong_dat' ? 'KHÔNG ĐẠT' : 'Chờ kiểm',
                     QC: qc.nguoiKiem || '', GioKiem: qc.kiemLuc ? dkGio(qc.kiemLuc) : '', GhiChu: qc.ghiChu || '',
