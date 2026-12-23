@@ -214,6 +214,9 @@ async function pdH2DaLuu(date, keys, qc) {
 function pdLyDoChuaDuocSX(date, m, ca, mold) {
     if (!pdCfg || !pdCfg.batBuoc || !mold || !date || !pdApDungMay(m)) return '';
     if (pdCfg.batDau && date < pdCfg.batDau) return '';
+    // 19/12: máy đang chờ chạy / tạm dừng / QC đã báo dừng (hết kế hoạch, hết nhựa...) -> không khóa, giống bảng "CHƯA ĐƯỢC SX"
+    if (typeof faiDangChoChay === 'function' && faiDangChoChay(date, m, ca, mold)) return '';
+    if (typeof dkDungMayHienTai === 'function' && dkDungMayHienTai(date, m, ca)) return '';
     let tt = pdTrangThaiSX(date, m, ca, mold);
     return tt.duoc ? '' : '✍️ Chưa đủ phê duyệt: ' + tt.thieu.join(' · ');
 }
@@ -353,6 +356,7 @@ function pdBangSX() {
         let mold = dkKhuonDangChay(ht.date, m, ht.ca);
         if (!mold) return;
         if (typeof faiDangChoChay === 'function' && faiDangChoChay(ht.date, m, ht.ca, mold)) return;
+        if (typeof dkDungMayHienTai === 'function' && dkDungMayHienTai(ht.date, m, ht.ca)) return;   // QC báo máy dừng
         let tt = pdTrangThaiSX(ht.date, m, ht.ca, mold);
         out.push({ m, mold, date: ht.date, ca: ht.ca, duoc: tt.duoc, thieu: tt.thieu, viecQC: tt.viecQC });
     });
@@ -368,6 +372,7 @@ function pdMoBang() {
          <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>`, true);
     pdVeBang();
     bootstrap.Modal.getOrCreateInstance(el).show();
+    pdNapMix();
 }
 function pdVeBang() {
     let body = document.getElementById('pdModalBody');
@@ -500,6 +505,7 @@ function pdMoDuyet(x) {
         <textarea class="form-control form-control-sm" id="pdDYKien" rows="2"></textarea>`;
     pdDangDuyet.kqQC = v ? v.kq : '';
     if (v && v.loai === 'H2') pdNapNoiDungH2(v, 'pdDNoiDung');
+    if (v && v.loai === 'FAI' && typeof faiMixData !== 'undefined' && !faiMixData) pdNapMix().then(() => { let e = document.getElementById('pdDNoiDung'); if (e && pdDangDuyet === x) e.innerHTML = pdNoiDungKiem(v); });
     if (!v) pdNapBanGhiThieu(x);   // 19/12: biểu của ngày cũ (ngoài hôm nay + hôm qua) -> đọc thẳng từ Firebase
     bootstrap.Modal.getOrCreateInstance(el).show();
 }
@@ -704,14 +710,17 @@ function pdConDauKiemIn(ten, luc) { return ten ? pdConDauIn({ ketQua: 'kiem', te
 
 // ===================== NỘI DUNG KIỂM TRA (cho người phê duyệt xem trước khi ký, 17/12) =====================
 let pdDangXemDs = [];
-function pdMoNoiDung(i, btn) {
+// 19/12: nạp sẵn dữ liệu MixControl để khung nội dung kiểm hàng đầu tiên hiện được tỷ lệ trộn phế
+async function pdNapMix() { if (typeof faiTaiMix === 'function') { try { await faiTaiMix(); } catch (e) {} } }
+async function pdMoNoiDung(i, btn) {
     let tr = document.getElementById('pdCT_' + i), v = pdDangXemDs[i];
     if (!tr || !v) return;
     let mo = tr.classList.contains('d-none');
     tr.classList.toggle('d-none', !mo);
     if (mo) {
         let el = document.getElementById('pdCTB_' + i);
-        if (v.loai === 'H2') pdNapNoiDungH2(v, 'pdCTB_' + i); else el.innerHTML = pdNoiDungKiem(v);
+        if (v.loai === 'H2') pdNapNoiDungH2(v, 'pdCTB_' + i);
+        else { if (v.loai === 'FAI') { el.innerHTML = '<div class="small">⏳ Đang tải…</div>'; await pdNapMix(); } el.innerHTML = pdNoiDungKiem(v); }
     }
     if (btn) btn.classList.toggle('active', mo);
 }
@@ -751,7 +760,19 @@ function pdNoiDungFAI(r) {
         let ng = a.muc && muc[a.muc] && muc[a.muc].kq === 'KDAT';
         return { url: a.url, nhan: ten + (ng ? ' (NG)' : ''), ng };
     });
-    return `<div class="small mb-1"><b>${escapeHtml(sx.tenSP || sx.maSP || '')}</b> · Khách: ${escapeHtml(sx.khach || '—')} · Đơn: ${escapeHtml(sx.donHang || '—')} · Màu: ${escapeHtml(sx.mau || '—')} · SL đưa kiểm: <b>${escapeHtml(sx.slKiem || '—')}</b> · Tỷ lệ trộn phế: <b class="${sx.pheVuot ? 'text-danger' : ''}">${sx.tyLePhe !== undefined && sx.tyLePhe !== '' ? escapeHtml(sx.tyLePhe) + ' %' : '—'}</b>${sx.tyLePheMax !== undefined ? ` (chuẩn ≤ ${escapeHtml(sx.tyLePheMax)} %${sx.pheVuot ? ' – <b class="text-danger">VƯỢT CHUẨN</b>' : ''})` : ''}
+    // 19/12: phiếu chưa lưu tỷ lệ trộn phế -> tra MixControl (chỉ hiển thị, không ghi vào phiếu)
+    let pheHtml;
+    if (sx.tyLePhe !== undefined && sx.tyLePhe !== '') {
+        pheHtml = `<b class="${sx.pheVuot ? 'text-danger' : ''}">${escapeHtml(sx.tyLePhe)} %</b>${sx.tyLePheMax !== undefined ? ` (chuẩn ≤ ${escapeHtml(sx.tyLePheMax)} %${sx.pheVuot ? ' – <b class="text-danger">VƯỢT CHUẨN</b>' : ''})` : ''}`;
+    } else {
+        let m = (r.trangThai !== 'cho' && typeof faiTraPheMix === 'function' && typeof faiMixData !== 'undefined' && faiMixData) ? faiTraPheMix(r, faiMixData) : null;
+        if (m && m.me) {
+            let v = Number(m.me.phe_pct), vuot = v > m.max + 1e-9;
+            pheHtml = `<b class="${vuot ? 'text-danger' : ''}">${escapeHtml(String(v))} %</b> <span class="opacity-75">(MixControl)</span> · chuẩn ≤ ${escapeHtml(String(m.max))} % · ${vuot ? '<b class="text-danger">VƯỢT CHUẨN</b>' : '<b class="text-success">Đạt</b>'}`;
+        } else if (m) pheHtml = `<b>—</b> (chuẩn ≤ ${escapeHtml(String(m.max))} % theo MixControl)`;
+        else pheHtml = '<b>—</b>';
+    }
+    return `<div class="small mb-1"><b>${escapeHtml(sx.tenSP || sx.maSP || '')}</b> · Khách: ${escapeHtml(sx.khach || '—')} · Đơn: ${escapeHtml(sx.donHang || '—')} · Màu: ${escapeHtml(sx.mau || '—')} · SL đưa kiểm: <b>${escapeHtml(sx.slKiem || '—')}</b> · Tỷ lệ trộn phế: ${pheHtml}
         · Lý do: ${escapeHtml((typeof FAI_LY_DO !== 'undefined' && FAI_LY_DO[r.lyDo] || {}).ten || r.lyDo || '')}</div>
         <table ${PD_TBL}><thead><tr><th>Mục kiểm</th><th style="width:90px;">Kết quả</th><th>Miêu tả lỗi</th></tr></thead><tbody>${dongMuc}</tbody></table>
         ${kt.length ? `<table ${PD_TBL}><thead><tr><th>Kích thước</th><th>Chuẩn</th><th>Đo</th><th></th></tr></thead><tbody>${kt.map(k =>

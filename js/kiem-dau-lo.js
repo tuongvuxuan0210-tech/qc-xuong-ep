@@ -380,9 +380,31 @@ function faiChanDongTab2(tr, date, m, ca, mold) {
     let note = tr.querySelector('.t2-note');
     if (note) { note.value = note.value || ''; note.placeholder = lyDo; note.classList.add('border-danger'); }
     let o = tr.querySelector('.t2-overall-cell');
-    if (o) o.innerHTML = /phê duyệt/i.test(lyDo)
-        ? `<span class="badge bg-warning text-dark" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="pdMoBang()">✍️ Chờ duyệt</span>`
-        : `<span class="badge bg-secondary" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="faiMoTuTab2('${date}', '${ca}', ${parseInt(m)})">🔒 Tab 1</span>`;
+    // 19/12: ghi rõ đang thiếu gì (trước đây mọi lý do phê duyệt đều hiện chung "Chờ duyệt" -> tưởng đã duyệt hàng đầu tiên rồi mà vẫn khóa).
+    // Bấm vào ô -> hiện đủ lý do rồi mở đúng chỗ cần làm.
+    if (o) {
+        let thieuDK = /Điều kiện ép: QC chưa xác nhận/.test(lyDo), choKy = /: chờ |TỪ CHỐI/.test(lyDo);
+        let nhan = !/phê duyệt/i.test(lyDo) ? '🔒 Tab 1'
+            : thieuDK && !choKy ? '🔒 Chưa xác nhận ĐK ép'
+            : /Điều kiện ép: [^·]*(chờ|TỪ CHỐI)/.test(lyDo) && !/Hàng đầu tiên: [^·]*(chờ|TỪ CHỐI)/.test(lyDo) ? '✍️ Chờ duyệt ĐK ép'
+            : /Hàng đầu tiên: [^·]*(chờ|TỪ CHỐI)/.test(lyDo) && !/Điều kiện ép/.test(lyDo) ? '✍️ Chờ duyệt hàng đầu'
+            : '✍️ Chờ duyệt';
+        let mau = nhan.startsWith('🔒') ? 'bg-secondary' : 'bg-warning text-dark';
+        o.innerHTML = `<span class="badge ${mau}" title="${escapeHtml(lyDo)}" style="cursor:pointer; white-space:normal;" onclick="faiBamKhoaTab2('${date}', '${ca}', ${parseInt(m)}, this)">${nhan}</span>`;
+    }
+}
+// Bấm ô khóa ở Tab 2: báo đủ lý do, rồi mở chỗ cần làm (Tab 1 phiếu / Tab 4 điều kiện ép / bảng phê duyệt)
+function faiBamKhoaTab2(date, ca, m, el) {
+    let tr = el && el.closest('tr'), lyDo = (tr && tr.title) || (el && el.title) || '';
+    let ds = lyDo.replace(/^.*?phê duyệt:\s*/i, '').split(' · ').filter(Boolean);
+    alert(`${qcTenMay(m)} · ${ca} – Tab 2 đang khóa vì:\n• ${ds.join('\n• ') || lyDo}`);
+    if (!/phê duyệt/i.test(lyDo)) return faiMoTuTab2(date, ca, m);
+    if (/Điều kiện ép: QC chưa xác nhận/.test(lyDo) && !/: chờ |TỪ CHỐI/.test(lyDo)) {
+        let nut = document.querySelector('[data-bs-target="#tab6DieuKien"]');
+        if (nut) { bootstrap.Tab.getOrCreateInstance(nut).show(); return; }
+    }
+    if (/Hàng đầu tiên: QC chưa kiểm|KHÔNG ĐẠT/.test(lyDo) && !/: chờ /.test(lyDo)) return faiMoTuTab2(date, ca, m);
+    if (typeof pdMoBang === 'function') pdMoBang();
 }
 function faiMoTuTab2(date, ca, m) {
     let mold = dkKhuonDangChay(date, m, ca);
