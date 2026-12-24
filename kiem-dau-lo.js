@@ -206,10 +206,34 @@ function faiKhoiDong() {
     faiNghe(ht.date);
     faiNghe(faiXem.date);
     if (!faiTimer) {
+        setInterval(faiKiemBanMoi, 10 * 60000);
+        setTimeout(faiKiemBanMoi, 60000);
         faiTimer = setInterval(faiTick, 120000);
         setTimeout(faiTick, 20000);
     }
     faiRender();
+}
+// 24/12: máy ở xưởng để trang mở nhiều ngày -> vẫn chạy JS cũ sau khi đã đẩy bản sửa. 10 phút/lần đọc lại trang trên máy chủ,
+// thấy số phiên bản (?v=) của file JS khác bản đang chạy -> hiện thanh "Có bản mới – bấm để tải lại" (không tự tải lại vì QC có thể đang nhập dở).
+async function faiKiemBanMoi() {
+    try {
+        if (document.getElementById('faiBanMoi')) return;
+        let dangChay = {};
+        Array.from(document.scripts).forEach(sc => { let k = /js\/([\w.-]+\.js)\?v=([\w.-]+)/.exec(sc.getAttribute('src') || ''); if (k) dangChay[k[1]] = k[2]; });
+        if (!Object.keys(dangChay).length) return;
+        let url = location.href.split('#')[0];
+        let txt = await (await fetch(url + (url.includes('?') ? '&' : '?') + '_kt=' + Date.now(), { cache: 'no-store' })).text();
+        let khac = [], re = /js\/([\w.-]+\.js)\?v=([\w.-]+)/g, k;
+        while ((k = re.exec(txt))) if (dangChay[k[1]] && dangChay[k[1]] !== k[2]) khac.push(k[1]);
+        if (!khac.length) return;
+        let el = document.createElement('div');
+        el.id = 'faiBanMoi';
+        el.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:3000;background:#f59e0b;color:#111;font-weight:700;padding:10px 18px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer;';
+        el.title = 'Thay đổi: ' + khac.join(', ');
+        el.textContent = '🔄 Phần mềm QC có bản mới – bấm để tải lại (lưu dữ liệu đang nhập trước)';
+        el.onclick = () => location.reload();
+        document.body.appendChild(el);
+    } catch (e) { console.warn('Kiểm tra bản mới lỗi:', e); }
 }
 function faiStop() {
     if (db) {
@@ -380,9 +404,42 @@ function faiChanDongTab2(tr, date, m, ca, mold) {
     let note = tr.querySelector('.t2-note');
     if (note) { note.value = note.value || ''; note.placeholder = lyDo; note.classList.add('border-danger'); }
     let o = tr.querySelector('.t2-overall-cell');
-    if (o) o.innerHTML = /phê duyệt/i.test(lyDo)
-        ? `<span class="badge bg-warning text-dark" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="pdMoBang()">✍️ Chờ duyệt</span>`
-        : `<span class="badge bg-secondary" title="${escapeHtml(lyDo)}" style="cursor:pointer;" onclick="faiMoTuTab2('${date}', '${ca}', ${parseInt(m)})">🔒 Tab 1</span>`;
+    // 19/12: ghi rõ đang thiếu gì (trước đây mọi lý do phê duyệt đều hiện chung "Chờ duyệt" -> tưởng đã duyệt hàng đầu tiên rồi mà vẫn khóa).
+    // Bấm vào ô -> hiện đủ lý do rồi mở đúng chỗ cần làm.
+    if (o) {
+        // 24/12: nhãn theo TỪNG phần đang thiếu (trước chỉ khớp vài trường hợp, còn lại vẫn rơi về "Chờ duyệt" chung)
+        let ds = faiNhanKhoaTab2(lyDo);
+        let mau = ds.some(x => x.qc) ? 'bg-secondary' : 'bg-warning text-dark';
+        o.innerHTML = `<span class="badge ${mau}" title="${escapeHtml(lyDo)}" style="cursor:pointer; white-space:normal; line-height:1.3;" onclick="faiBamKhoaTab2('${date}', '${ca}', ${parseInt(m)}, this)">${ds.map(x => x.nhan).join('<br>')}</span>`;
+    }
+}
+// Lý do khóa -> các nhãn ngắn. qc:true = phần QC chưa làm (chưa kiểm / chưa xác nhận / không đạt), chưa tới bước ký duyệt.
+function faiNhanKhoaTab2(lyDo) {
+    if (!/phê duyệt/i.test(lyDo)) return [{ nhan: /KHÔNG ĐẠT/.test(lyDo) ? '🔒 Hàng đầu KHÔNG ĐẠT' : '🔒 Chưa kiểm hàng đầu', qc: true }];
+    let out = [], them = (nhan, qc) => { if (!out.some(x => x.nhan === nhan)) out.push({ nhan, qc }); };
+    lyDo.replace(/^.*?phê duyệt:\s*/i, '').split(' · ').forEach(t => {
+        if (/^Hàng đầu tiên KHÔNG ĐẠT/.test(t)) them('🔒 Hàng đầu KHÔNG ĐẠT', true);
+        else if (/^Hàng đầu tiên: QC chưa kiểm/.test(t)) them('🔒 Chưa kiểm hàng đầu', true);
+        else if (/^Hàng đầu tiên: .*TỪ CHỐI/.test(t)) them('✖ Hàng đầu bị từ chối', false);
+        else if (/^Hàng đầu tiên: chờ/.test(t)) them('✍️ Chờ duyệt hàng đầu', false);
+        else if (/^Điều kiện ép: QC chưa xác nhận/.test(t)) them('🔒 Chưa xác nhận ĐK ép', true);
+        else if (/^Điều kiện ép: .*TỪ CHỐI/.test(t)) them('✖ ĐK ép bị từ chối', false);
+        else if (/^Điều kiện ép: chờ/.test(t)) them('✍️ Chờ duyệt ĐK ép', false);
+    });
+    return out.length ? out : [{ nhan: '✍️ Chờ duyệt', qc: false }];
+}
+// Bấm ô khóa ở Tab 2: báo đủ lý do, rồi mở chỗ cần làm (Tab 1 phiếu / Tab 4 điều kiện ép / bảng phê duyệt)
+function faiBamKhoaTab2(date, ca, m, el) {
+    let tr = el && el.closest('tr'), lyDo = (tr && tr.title) || (el && el.title) || '';
+    let ds = lyDo.replace(/^.*?phê duyệt:\s*/i, '').split(' · ').filter(Boolean);
+    alert(`${qcTenMay(m)} · ${ca} – Tab 2 đang khóa vì:\n• ${ds.join('\n• ') || lyDo}`);
+    if (!/phê duyệt/i.test(lyDo)) return faiMoTuTab2(date, ca, m);
+    if (/Điều kiện ép: QC chưa xác nhận/.test(lyDo) && !/: chờ |TỪ CHỐI/.test(lyDo)) {
+        let nut = document.querySelector('[data-bs-target="#tab6DieuKien"]');
+        if (nut) { bootstrap.Tab.getOrCreateInstance(nut).show(); return; }
+    }
+    if (/Hàng đầu tiên: QC chưa kiểm|Hàng đầu tiên KHÔNG ĐẠT/.test(lyDo)) return faiMoTuTab2(date, ca, m);
+    if (typeof pdMoBang === 'function') pdMoBang();
 }
 function faiMoTuTab2(date, ca, m) {
     let mold = dkKhuonDangChay(date, m, ca);
