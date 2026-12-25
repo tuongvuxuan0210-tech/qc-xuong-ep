@@ -471,6 +471,26 @@
             // (Trước đây lấy toàn bộ bộ nhớ máy này đè lên cloud -> máy đang mở màn hình cũ bấm Lưu sẽ xóa số liệu máy khác.)
             let dayData = mergeTabInputDrafts(2, date, cloudData);
 
+            // 1b. (25/12) Chốt chặn lúc LƯU: ô vừa nhập có số kiểm / NG mà máy chưa đủ duyệt -> không lưu ô đó, trả về đúng dữ liệu cloud.
+            // Xét theo bản nháp (gồm cả dòng đang ẩn do lọc hoặc đã bị vẽ lại thành khóa). Ô chỉ sửa ghi chú vẫn lưu.
+            let biChan = [], khoaChan = new Set();
+            if (typeof faiLyDoChanLuuTab2 === 'function') {
+                let nhap = tabInputDrafts[2][date] || {};
+                const T2_KIEM = { colorCheck: 'OK', visual: 'OK', dimension: 'OK', mechanical: 'OK', totalCheck: 0, defectCheck: 0 };
+                Object.keys(nhap).filter(k => !k.endsWith('_inspector')).forEach(k => {
+                    let moi = dayData[k] || {}, cu = cloudData[k] || {};
+                    let lay = (o, f) => (o[f] === undefined || o[f] === '' ? T2_KIEM[f] : o[f]);
+                    if (Object.keys(T2_KIEM).every(f => String(lay(moi, f)) === String(lay(cu, f)))) return; // không đổi số kiểm
+                    let [mm, ca, gio] = k.split('_'), m = parseInt(mm.replace('M', ''));
+                    let lyDo = faiLyDoChanLuuTab2(date, m, ca, moi.moldId || qcResolveMold(date, m, ca, '').mold || '');
+                    if (!lyDo) return;
+                    biChan.push(`${qcTenMayDu(m)} · ${gio}: ${lyDo}`);
+                    khoaChan.add(k);
+                    if (cloudData[k]) dayData[k] = cloudData[k]; else delete dayData[k];
+                    delete nhap[k];
+                });
+            }
+
             // 2. Lưu tên QC theo ca phân biệt Xưởng 1 (M1 - M10) và Xưởng 2 (M11 - M21)
             ['Ca Ngày', 'Ca Đêm'].forEach(shift => {
                 // Xưởng 1 (M1 - M10)
@@ -504,7 +524,7 @@
                 let moldEl = tr.querySelector('.t2-mold');
                 if (moldEl) {
                     let key = moldEl.getAttribute('data-key');
-                    if (!key) return;
+                    if (!key || khoaChan.has(key)) return;
                     let existingRowData = dayData[key] || {};
                     let truocDoCloud = cloudData[key] || {}; // trạng thái ĐÃ TỪNG LƯU TRÊN CLOUD (trước khi merge draft), dùng để phát hiện sửa dữ liệu cũ
                     let moldVal = moldEl.value.trim();
@@ -552,6 +572,12 @@
                     };
                 }
             });
+
+            if (biChan.length) {
+                alert(`🔒 KHÔNG LƯU ${biChan.length} dòng vì máy chưa được phép sản xuất:\n\n• ${biChan.join('\n• ')}\n\nLàm đủ các phần trên rồi nhập lại số kiểm.`);
+                tab2Store[date] = dayData; renderTab2();
+                if (!Object.keys(tabInputDrafts[2][date] || {}).length) return;   // không còn gì khác để lưu
+            }
 
             if (!(await tab2XinLyDoSuaNeuCan(danhSachThayDoiT2, date))) return; // hủy toàn bộ lưu nếu có sửa dữ liệu cũ mà không nhập lý do
 

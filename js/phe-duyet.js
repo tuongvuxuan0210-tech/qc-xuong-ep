@@ -211,17 +211,26 @@ async function pdH2DaLuu(date, keys, qc) {
 
 // ===================== CỔNG SẢN XUẤT =====================
 // Lý do máy CHƯA ĐƯỢC SẢN XUẤT (chuỗi rỗng = được). Chỉ chặn khi Admin bật bắt buộc và từ ngày bắt đầu.
-function pdLyDoChuaDuocSX(date, m, ca, mold) {
+// 25/12: tinhCaMayDung = true -> xét cả máy đang báo tạm dừng / chưa chạy (xem pdLyDoMayDung)
+function pdLyDoChuaDuocSX(date, m, ca, mold, tinhCaMayDung) {
     if (!pdCfg || !pdCfg.batBuoc || !mold || !date || !pdApDungMay(m)) return '';
     if (pdCfg.batDau && date < pdCfg.batDau) return '';
     // 19/12: máy đang chờ chạy / tạm dừng / QC đã báo dừng (hết kế hoạch, hết nhựa...) -> không khóa, giống bảng "CHƯA ĐƯỢC SX"
-    if (typeof faiDangChoChay === 'function' && faiDangChoChay(date, m, ca, mold)) return '';
-    if (typeof dkDungMayHienTai === 'function' && dkDungMayHienTai(date, m, ca)) return '';
-    let tt = pdTrangThaiSX(date, m, ca, mold);
+    if (!tinhCaMayDung && typeof faiDangChoChay === 'function' && faiDangChoChay(date, m, ca, mold)) return '';
+    if (!tinhCaMayDung && typeof dkDungMayHienTai === 'function' && dkDungMayHienTai(date, m, ca)) return '';
+    let tt = pdTrangThaiSX(date, m, ca, mold, tinhCaMayDung);
     return tt.duoc ? '' : '✍️ Chưa đủ phê duyệt: ' + tt.thieu.join(' · ');
 }
+// 25/12: máy đang báo tạm dừng / chưa chạy VÀ chưa đủ phê duyệt. Không nhắc duyệt (máy không chạy) nhưng cũng KHÔNG cho nhập
+// số lượng kiểm 2h: có hàng để kiểm nghĩa là máy đã chạy -> phải đủ duyệt trước.
+// Sự cố 25/12: PM ép nhựa báo M6, M7 "Tạm Dừng" lúc 07:31 -> hết khóa -> QC nhập 6 SP lúc 07:41 khi chưa ai duyệt.
+function pdLyDoMayDung(date, m, ca, mold) {
+    let o = pdNgay[date];
+    if (!o || !o.fai || !o.dk) return '';   // ngày chưa tải dữ liệu duyệt (xem lại ngày cũ) -> không khóa nhầm
+    return pdLyDoChuaDuocSX(date, m, ca, mold) ? '' : pdLyDoChuaDuocSX(date, m, ca, mold, true);
+}
 // { duoc, thieu: [...] } – dùng cả cho bảng trạng thái
-function pdTrangThaiSX(date, m, ca, mold) {
+function pdTrangThaiSX(date, m, ca, mold, tinhCaMayDung) {
     let thieu = [], viecQC = [];   // viecQC: phần QC chưa làm xong -> chưa có gì để chủ quản duyệt
     // BM-QC-02: chỉ khi có phiếu hàng đầu tiên cho khuôn này trong ca (lên khuôn / đổi màu / chạy lại)
     let p = typeof faiPhieuMoiNhat === 'function' ? faiPhieuMoiNhat(date, m, ca, mold) : null;
@@ -230,7 +239,7 @@ function pdTrangThaiSX(date, m, ca, mold) {
             .filter(r => r && !r.daXoa && parseInt(r.may) === parseInt(m) && r.ca === ca && String(r.moldId || '') === String(mold));
         ds.sort((a, b) => (b.taoLuc || 0) - (a.taoLuc || 0)); p = ds[0] || null;
     }
-    if (p && !(p.trangThai === 'cho' && p.chuaChay)) {
+    if (p && (tinhCaMayDung || !(p.trangThai === 'cho' && p.chuaChay))) {
         if (p.trangThai === 'khong_dat') { thieu.push('Hàng đầu tiên KHÔNG ĐẠT – chỉnh máy, QC kiểm lại'); viecQC.push({ loai: 'FAI', id: p.id }); }
         else if (p.trangThai !== 'dat') { thieu.push('Hàng đầu tiên: QC chưa kiểm (Tab 1)'); viecQC.push({ loai: 'FAI', id: p.id }); }
         else thieu.push(...pdThieuKy(p.duyet, 'Hàng đầu tiên'));
@@ -785,11 +794,14 @@ function pdNoiDungDK(r, mold, m) {
     let ck = typeof dkChuanKiem === 'function' ? dkChuanKiem(mold, m) : null;
     let std = ck ? ck.std : null, vals = r.vals || {}, ng = new Set(r.ng || []);
     let ids = Object.keys(vals);
+    // Chu kỳ: phiếu từ 25/12 so theo deco đã lưu trong phiếu; phiếu cũ hiện chuẩn ± dung sai như lúc kiểm
+    let ckT = std && std.ts && std.ts.ck_chuky;
+    let ckText = r.ckChuan !== undefined ? `≤ ${r.ckChuan}${r.ckNguon === 'deco' ? ' (deco)' : ''}` : ckT ? `${ckT.c}${ckT.d ? ' ± ' + ckT.d : ''}` : '—';
     ids.sort((a, b) => (ng.has(b) ? 1 : 0) - (ng.has(a) ? 1 : 0));
     let dong = ids.map(pid => {
         let p = dkThongSo(pid) || { ten: pid, dv: '' }, sc = std ? dkChuanCuaTS(std, p) : null;
         return `<tr class="${ng.has(pid) ? 'table-danger' : ''}"><td>${escapeHtml(p.ten)} <span class="opacity-75">(${escapeHtml(p.dv)})</span></td>
-            <td class="text-center">${sc ? escapeHtml(dkChuText(p, sc)) : '—'}</td><td class="text-center fw-bold">${escapeHtml(vals[pid])}</td>
+            <td class="text-center">${pid === 'ck_chuky' ? escapeHtml(ckText) : sc ? escapeHtml(dkChuText(p, sc)) : '—'}</td><td class="text-center fw-bold">${escapeHtml(vals[pid])}</td>
             <td class="text-center">${ng.has(pid) ? '<span class="badge bg-danger">NG</span>' : '<span class="badge bg-success">OK</span>'}</td></tr>`;
     }).join('');
     return `<div class="small mb-1">${r.loai === 'doi_khuon' ? 'Đổi khuôn' : 'Đầu ca'} · QC: <b>${escapeHtml(r.by || '')}</b> · ${r.at ? escapeHtml(new Date(r.at).toLocaleString('vi-VN')) : ''}

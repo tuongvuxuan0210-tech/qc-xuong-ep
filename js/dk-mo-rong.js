@@ -53,7 +53,13 @@ function dkDongBoMes() {
         }
     });
     let ck = body.querySelector('.dk-c[data-pid="ck_chuky"]');
-    if (ck && ck.value.trim() === '' && mes.chuKy) ck.value = mes.chuKy;
+    // 25/12: chuẩn chu kỳ luôn là chu kỳ deco của PM ép nhựa -> khóa ô, muốn đổi thì sửa chu kỳ khuôn bên PM ép nhựa
+    if (ck) {
+        if (mes.chuKy) {
+            ck.value = mes.chuKy; ck.readOnly = true; ck.style.opacity = '.85';
+            ck.title = 'Chu kỳ deco lấy tự động từ PM ép nhựa (máy chạy chậm hơn deco là NG)';
+        } else if (ck.readOnly) { ck.readOnly = false; ck.style.opacity = ''; ck.title = ''; ck.value = ''; }
+    }
     let ghi = document.getElementById('dkMesGhiChu');
     if (ghi) ghi.textContent = Object.keys(mes).length
         ? '🔗 Mã SP, tên SP, nhựa, màu, cavity, chu kỳ lấy tự động từ PM ép nhựa.'

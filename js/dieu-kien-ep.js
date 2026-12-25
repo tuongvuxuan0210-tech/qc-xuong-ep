@@ -23,7 +23,7 @@ const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
 // Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
-const DK_PHIEN_BAN = '2026-12-19a';
+const DK_PHIEN_BAN = '2026-12-25a';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -83,7 +83,7 @@ const DK_NHOM = [
         dkP('vp_dem', 'Đệm keo thực tế', 'mm', { d: 2, tam: true }), dkP('vp_tglay', 'Thời gian lấy nhựa', 's', { d: 1 })
     ] },
     { ma: 'CK', ten: 'Chu kỳ & trọng lượng', ds: [
-        dkP('ck_lammat', 'Thời gian làm mát', 's', { d: 1 }), dkP('ck_chuky', 'Chu kỳ', 's', { d: 1, tam: true }),
+        dkP('ck_lammat', 'Thời gian làm mát', 's', { d: 1 }), dkP('ck_chuky', 'Chu kỳ', 's', { kieu: 'max', tam: true }),
         dkP('tl_sp', 'Trọng lượng SP / Run', 'g', { tam: true }), dkP('ck_luckep', 'Lực kẹp', 'Tấn', { kt: false })
     ] },
     { ma: 'DK', ten: '3. Đóng khuôn (Mold close)', thamKhao: true,
@@ -294,9 +294,24 @@ function dkThongSo(pid) {
     for (let g of DK_NHOM) { let f = g.ds.find(p => p.id === pid); if (f) return f; }
     return null;
 }
+// 25/12 anh Tưởng: chuẩn CHU KỲ = chu kỳ deco của khuôn (danh mục khuôn PM ép nhựa). Máy chạy bằng hoặc nhanh hơn deco -> OK,
+// chậm hơn deco -> NG, không có dung sai. Khuôn chưa có trong danh mục PM -> trả NaN (KHÔNG dùng số mặc định 30 của
+// getDecoCycleByMoldId), khi đó tạm lấy số chu kỳ kỹ thuật điền trong bản chuẩn, cũng so theo ≤.
+function dkChuKyDeco(moldId) {
+    if (!moldId || typeof moldCatalog === 'undefined' || !moldCatalog) return NaN;
+    let k = String(moldId).trim().toLowerCase();
+    let ds = Array.isArray(moldCatalog) ? moldCatalog : Object.values(moldCatalog);
+    let f = ds.find(x => x && [x.id, x.moldId].some(v => v && String(v).trim().toLowerCase() === k));
+    let c = f ? dkSo(f.cycle) : NaN;
+    return c > 0 ? c : NaN;
+}
 // Chuẩn của 1 thông số trong 1 bản chuẩn: { c, d, kt } hoặc null nếu kỹ thuật không điền
 function dkChuanCuaTS(std, p) {
     let t = std && std.ts && std.ts[p.id];
+    if (p.id === 'ck_chuky' && std) {
+        let deco = dkChuKyDeco(std.moldId);
+        if (!isNaN(deco)) return { c: deco, d: 0, kt: true, xem: false, khongDung: false, deco: true };
+    }
     if (!t) return null;
     let c = dkSo(t.c);
     if (isNaN(c)) return null;
@@ -375,7 +390,7 @@ function dkLam1(x) { return Math.round(x * 10) / 10; }
 //    thông số thuộc khuôn: giữ nguyên; vị trí: quy đổi nếu biết ĐK vít 2 máy, không thì chỉ tham khảo; còn lại: chỉ tham khảo
 function dkChuanKiem(moldId, m) {
     let std = dkLayChuan(moldId, m);
-    if (std) return { std, goc: false };
+    if (std) return { std: Object.assign({}, std, { moldId }), goc: false };
     let g = dkLayChuanGoc(moldId, m);
     if (!g) return null;
     let vitGoc = dkSo(g.std.info && g.std.info.dkVit), vitMay = dkVitCuaMay(m);
@@ -390,7 +405,7 @@ function dkChuanKiem(moldId, m) {
         } else if (loai !== 'khuon') t.xem = true;
         ts[pid] = t;
     });
-    return { std: Object.assign({}, g.std, { ts }), goc: true, mGoc: g.m, stdGoc: g.std, heSo, vitGoc, vitMay };
+    return { std: Object.assign({}, g.std, { ts, moldId }), goc: true, mGoc: g.m, stdGoc: g.std, heSo, vitGoc, vitMay };
 }
 
 function dkDat(p, s, v) {
@@ -865,7 +880,7 @@ function dkMoKiemTra(date, ca, m) {
     let hangTS = (p, s) => `
         <tr data-pid="${p.id}">
             <td class="text-start small ${p.tam ? 'fw-bold' : ''}">${p.tam ? '△ ' : ''}${p.ten} <span class="opacity-75">(${p.dv})</span></td>
-            <td class="fw-bold ${s.xem ? 'opacity-75' : 'text-info'}">${dkChuText(p, s)}${s.xem ? '<br><small class="fw-normal">tham khảo</small>' : ''}</td>
+            <td class="fw-bold ${s.xem ? 'opacity-75' : 'text-info'}">${dkChuText(p, s)}${s.xem ? '<br><small class="fw-normal">tham khảo</small>' : ''}${p.id === 'ck_chuky' ? `<br><small class="fw-normal" title="${s.deco ? 'Chu kỳ deco lấy từ danh mục khuôn PM ép nhựa. Chạy chậm hơn deco là NG.' : 'Khuôn chưa có chu kỳ deco trong PM ép nhựa – tạm lấy số trong bản chuẩn'}">${s.deco ? 'deco' : 'chưa có deco'}</small>` : ''}</td>
             <td><input type="text" inputmode="decimal" class="form-control form-control-sm text-center fw-bold dk-v" data-pid="${p.id}"
                 value="${vals[p.id] !== undefined ? vals[p.id] : ''}" oninput="this.dataset.ai=''; this.style.outline=''; dkCapNhatDong(this)"></td>
             <td class="dk-kq" style="width:44px;"></td></tr>`;
@@ -997,6 +1012,9 @@ async function dkLuuKiemTra() {
         moldId: mold, may: m, ca, loai: document.getElementById('dkKLoai').value, vals, ng,
         kq: ng.length ? 'NG' : 'OK', note, by: ten, email: (currentUser && currentUser.email) || '', at: new Date().toISOString()
     };
+    // Lưu lại chu kỳ chuẩn lúc kiểm (deco có thể đổi về sau) để xem lại / xuất Excel đúng số đã dùng
+    let sCk = vals.ck_chuky !== undefined ? dkChuanCuaTS(std, dkThongSo('ck_chuky')) : null;
+    if (sCk) { rec.ckChuan = sCk.c; rec.ckNguon = sCk.deco ? 'deco' : 'ban_chuan'; }
     if (ck.goc) {
         rec.theoGoc = `M${ck.mGoc}`; rec.spDauOK = true;
         if (!isNaN(ck.heSo)) { rec.heSo = Math.round(ck.heSo * 10000) / 10000; rec.vitGoc = ck.vitGoc; rec.vitMay = ck.vitMay; }
@@ -1036,7 +1054,8 @@ function dkTaoChuanTuKiem(mold, m, ck, vals, nguoi) {
         let quyDoi = loai === 'vitri' && !isNaN(ck.heSo);
         let d = isNaN(dGoc) ? 0 : (quyDoi ? dkLam1(dGoc * ck.heSo) : dGoc);
         let c;
-        if (vals[pid] !== undefined) c = vals[pid];                       // số thực tế đang chạy OK
+        if (pid === 'ck_chuky') { let dc = dkChuKyDeco(mold); c = isNaN(dc) ? cGoc : dc; d = 0; }   // chuẩn là deco, không lấy số máy đang chạy
+        else if (vals[pid] !== undefined) c = vals[pid];                       // số thực tế đang chạy OK
         else if (loai === 'khuon') c = cGoc;                              // thuộc khuôn: giống bản gốc
         else if (quyDoi) c = dkLam1(cGoc * ck.heSo);                     // vị trí quy đổi theo ĐK vít
         else return;                                                      // thuộc máy, không đo -> kỹ thuật bổ sung sau
@@ -1388,7 +1407,7 @@ function dkXayAoaBieuChuan(rows) {
         capGiaTri(row, 'Vị trí (mm)', ['ln_vt1', 'ln_vt2', 'hl_vt']);
 
         dong([]);
-        tieuDeNhom('V/P · Chu kỳ · Trọng lượng  — △ = QC bắt buộc đo; Chu kỳ dung sai ±3s');
+        tieuDeNhom('V/P · Chu kỳ · Trọng lượng  — △ = QC bắt buộc đo; Chu kỳ: thực tế ≤ chu kỳ deco');
         hangNhan(['', 'Vị trí V/P (mm)', 'T.gian bắn△ (s)', 'Đệm keo△ (mm)', 'Làm mát (s)', 'Chu kỳ△ (s)', 'TL SP△ (g)', 'Lực kẹp (Tấn)']);
         capGiaTri(row, '', ['vp_vt', 'vp_tgban', 'vp_dem', 'ck_lammat', 'ck_chuky', 'tl_sp', 'ck_luckep']);
 
@@ -1461,6 +1480,7 @@ async function dkLayDuLieuXuat(tuNgay, denNgay, locNhapRaw) {
                     // được QC đo lại mỗi ca nên TS_ để trống là ĐÚNG, không phải lỗi — xem ghi chú trên dkXayAoaBieuChuan()).
                     row[`CHUAN_${p.id}`] = (std.ts && std.ts[p.id] && std.ts[p.id].c !== undefined) ? std.ts[p.id].c : '';
                 });
+                if (r.ckChuan !== undefined) row.CHUAN_ck_chuky = r.ckChuan;   // chu kỳ deco lúc QC kiểm (từ 25/12)
                 rows.push(row);
             }
         }
