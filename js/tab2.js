@@ -514,6 +514,26 @@
                 }
             });
 
+            // 2b. (25/12) Bắt buộc có TÊN QC KIỂM: thiếu tên thì phiếu BM-QC-03 không có chữ ký "IQC kiểm tra".
+            // Hỏi 1 lần / ca / xưởng, sau đó cả ca dùng lại tên này.
+            let tenDaHoi = {};
+            for (let k of Object.keys(tabInputDrafts[2][date] || {})) {
+                if (k.endsWith('_inspector')) continue;
+                let [mm, ca] = k.split('_'), m = parseInt(mm.replace('M', '')), ws = getMachineWorkshop(m), nhom = `${ca}_${ws}`;
+                if (!m || !ca || tenDaHoi[nhom]) continue;
+                tenDaHoi[nhom] = true;
+                let ten = getShiftInspector(dayData, ca, m);
+                if (!ten) {
+                    let goiY = '';
+                    try { goiY = localStorage.getItem('qc_t2_ten_qc_' + ws) || ''; } catch (e) {}
+                    ten = (prompt(`✍️ Chưa có TÊN QC KIỂM – ${ca} · Xưởng ${qcSoXuong(m)}.\nNhập tên QC kiểm để lên chữ ký phiếu BM-QC-03:`, goiY) || '').trim();
+                    if (!ten) { alert('❌ Chưa lưu: phải có tên QC kiểm. Số vừa nhập vẫn còn trên màn hình, bấm Lưu lại và nhập tên.'); return; }
+                }
+                try { localStorage.setItem('qc_t2_ten_qc_' + ws, ten); } catch (e) {}
+                dayData[`${ca}_${ws}_inspector`] = ten;
+                for (let i = ws === 'XUONG1' ? 1 : 11; i <= (ws === 'XUONG1' ? 10 : TOTAL_MACHINES); i++) dayData[`M${i}_${ca}_inspector`] = ten;
+            }
+
             // 3. Quét các dòng đang hiển thị trên giao diện và ghi đè những ô người dùng vừa chỉnh sửa
             let danhSachThayDoiT2 = []; // thu thập các ô ĐÃ TỪNG LƯU TRÊN CLOUD bị sửa, để ghi nhật ký sửa
             const T2_NHAN_TRUONG = { moldId: 'Mã khuôn', colorCheck: 'Màu sắc', visual: 'Ngoại quan', dimension: 'Kích thước', mechanical: 'Lắp ráp', totalCheck: 'SL Kiểm', defectCheck: 'SL Lỗi', note: 'Ghi chú' };
@@ -571,6 +591,20 @@
                         note: note
                     };
                 }
+            });
+
+            // 3b. (25/12) Ô vừa nhập nhưng bảng đã bị vẽ lại trước khi bấm Lưu (dòng mất dấu "đã sửa") -> số vẫn được lưu từ bản nháp,
+            // trước đây thiếu giờ lưu, tên QC, nhật ký sửa và không hủy chữ ký cũ. Bổ sung cho đủ như dòng thường.
+            Object.keys(tabInputDrafts[2][date] || {}).filter(k => !k.endsWith('_inspector') && !daSuaKeys.includes(k) && !khoaChan.has(k)).forEach(k => {
+                let moi = dayData[k], cu = cloudData[k] || {};
+                if (!moi || !moi.moldId) return;
+                let doi = Object.keys(T2_NHAN_TRUONG).filter(f => String(cu[f] || '') !== String(moi[f] || ''));
+                if (!doi.length) return;
+                if (cu.moldId) doi.forEach(f => danhSachThayDoiT2.push({ key: k, truong: T2_NHAN_TRUONG[f], cu: cu[f] !== undefined ? cu[f] : '', moi: moi[f] !== undefined ? moi[f] : '' }));
+                let kp = k.split('_'), tong = parseInt(moi.totalCheck) || 0, loi = parseInt(moi.defectCheck) || 0;
+                let ng = ['colorCheck', 'visual', 'dimension', 'mechanical'].some(f => moi[f] === 'NG') || loi > 0;
+                daSuaKeys.push(k);
+                dayData[k] = { ...moi, goodCheck: Math.max(0, tong - loi), overall: ng ? 'NG' : 'OK', luuLuc: Date.now(), luuBoi: dayData[`${kp[0]}_${kp[1]}_inspector`] || moi.luuBoi || '' };
             });
 
             if (biChan.length) {
