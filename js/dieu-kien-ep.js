@@ -23,7 +23,7 @@ const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
 // Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
-const DK_PHIEN_BAN = '2026-12-25a';
+const DK_PHIEN_BAN = '2026-12-26a';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -868,6 +868,7 @@ function dkMoKiemTra(date, ca, m) {
     let cur = dkNhacNgay.cur ? dkNhacNgay.cur[`M${m}_${ca}`] : null;
     let loai = chk ? chk.loai : ((cur && cur.mold === mold && cur.prev) ? 'doi_khuon' : 'dau_ca');
     dkDangKiem = { date, ca, m, mold, ck };
+    dkAnhKiemTam = [];
     let qcTen = (chk && chk.by) || (tab1Store[date] ? getShiftInspector(tab1Store[date], ca, m) : '') || '';
     if (!qcTen) { try { qcTen = localStorage.getItem('qc_dk_ten_qc') || ''; } catch (e) {} }
     let info = std.info || {};
@@ -942,12 +943,72 @@ function dkMoKiemTra(date, ca, m) {
             <input type="checkbox" class="form-check-input ms-0 me-2" id="dkKSpDau" ${chk && chk.spDauOK ? 'checked' : ''}>
             <label class="form-check-label small fw-bold" for="dkKSpDau">✅ Sản phẩm đầu tiên trên ${dkTenMayDu(m)} đã kiểm OK (trọng lượng trong dung sai, ngoại quan đạt) – bắt buộc khi kiểm theo bản gốc</label>
         </div>`;
+    // 26/12: ảnh màn hình máy QC chụp được LƯU lại (Google Drive) cùng phiếu để xem lại / chủ quản duyệt
+    html += `<div class="mb-2 p-2 border rounded-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                <span class="small fw-bold">📷 Ảnh màn hình máy (lưu cùng phiếu)</span>
+                <label class="btn btn-sm btn-outline-info py-0 px-2 m-0" style="cursor:pointer;font-size:11px;" title="Thêm ảnh mà không cho AI đọc">➕ Thêm ảnh
+                    <input type="file" accept="image/*" multiple style="display:none;" onchange="dkThemAnhKiem(this)"></label>
+                <span class="small opacity-75">Ảnh chụp bằng nút "📷 Chụp ảnh màn hình máy → tự điền" cũng được lưu.</span>
+            </div>
+            <div id="dkKAnh" class="d-flex flex-wrap gap-2"></div>
+        </div>`;
     html += `<label class="small fw-bold">Ghi chú / xử lý khi NG</label>
         <textarea class="form-control form-control-sm" id="dkKGhiChu" rows="2" placeholder="Bắt buộc khi có thông số NG: đã báo ai, xử lý thế nào...">${escapeHtml((chk && chk.note) || '')}</textarea>`;
     document.getElementById('dkKiemModalBody').innerHTML = html;
     document.querySelectorAll('#dkKiemModalBody .dk-v').forEach(dkCapNhatDong);
+    dkVeAnhKiem();
     dkModalKiem = bootstrap.Modal.getOrCreateInstance(el);
     dkModalKiem.show();
+}
+
+// ---- Ảnh màn hình máy của phiếu kiểm (26/12) ----
+let dkAnhKiemTam = [];   // ảnh mới chụp trong lần mở phiếu này (base64 JPEG đã thu nhỏ), lưu lên Drive khi bấm Lưu
+function dkIdDrive(url) { let k = /[?&]id=([\w-]+)/.exec(url || '') || /\/d\/([\w-]+)/.exec(url || ''); return k ? k[1] : ''; }
+function dkAnhNho(url) { let id = dkIdDrive(url); return id ? `https://lh3.googleusercontent.com/d/${id}=w400` : url; }
+function dkGiuAnhKiem(ds) {
+    (ds || []).forEach(b64 => { if (b64 && dkAnhKiemTam.length < 12) dkAnhKiemTam.push(b64); });
+    dkVeAnhKiem();
+}
+async function dkThemAnhKiem(input) {
+    let files = [...(input.files || [])].slice(0, 6);
+    input.value = '';
+    if (!files.length) return;
+    try { dkGiuAnhKiem(await Promise.all(files.map(dkAnhNen))); } catch (e) { alert('❌ ' + e.message); }
+}
+function dkVeAnhKiem() {
+    let o = document.getElementById('dkKAnh');
+    if (!o || !dkDangKiem) return;
+    let { date, ca, m, mold } = dkDangKiem;
+    let chk = dkLayCheck(date, m, ca, mold);
+    let cu = ((chk && chk.anh) || []).filter(Boolean).map((a, i) => a.url
+        ? `<a href="${escapeHtml(a.url)}" target="_blank" rel="noopener" title="Ảnh đã lưu ${a.luc ? dkGio(a.luc) : ''} – bấm để mở"><img src="${escapeHtml(dkAnhNho(a.url))}" loading="lazy" style="width:72px;height:72px;object-fit:cover;" class="rounded border border-info"
+            onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'small p-1 border rounded',textContent:'Ảnh ${i + 1}'}))"></a>`
+        : `<span class="small p-1 border rounded text-warning">Ảnh ${i + 1}: chưa tải lên Drive</span>`);
+    let moi = dkAnhKiemTam.map((b, i) => `<span class="position-relative d-inline-block">
+        <img src="data:image/jpeg;base64,${b}" style="width:72px;height:72px;object-fit:cover;cursor:pointer;" class="rounded border border-warning" title="Ảnh mới – lưu khi bấm Lưu xác nhận" onclick="previewDefectImage(this.src, 'Ảnh màn hình máy')">
+        <button type="button" class="btn btn-sm btn-danger py-0 px-1 position-absolute top-0 start-100 translate-middle" style="font-size:9px;" onclick="dkAnhKiemTam.splice(${i},1); dkVeAnhKiem()">×</button></span>`);
+    o.innerHTML = cu.concat(moi).join('') || '<span class="small opacity-75">Chưa có ảnh.</span>';
+}
+// Tải ảnh mới lên Google Drive (cùng đường Apps Script với ảnh lỗi Tab 1 / Tab 2) – trả về [{ file, url, luc }]
+async function dkTaiAnhKiemLen(date, ca, m, mold) {
+    let out = [];
+    for (let i = 0; i < dkAnhKiemTam.length; i++) {
+        let file = `QC_DKEP_M${m}_${String(mold || 'KHUON').replace(/[^\w-]+/g, '_')}_${date}_${String(ca).includes('Đêm') ? 'Dem' : 'Ngay'}_${Date.now()}_${i + 1}.jpg`;
+        let item = { file, url: '', luc: Date.now() };
+        if (typeof ZALO_WEBHOOK_URL !== 'undefined' && ZALO_WEBHOOK_URL && !ZALO_WEBHOOK_URL.includes('URL_GOOGLE_APPS_SCRIPT')) {
+            try {
+                let r = await fetch(ZALO_WEBHOOK_URL, {
+                    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'upload_to_drive', folderId: GOOGLE_DRIVE_FOLDER_ID, fileName: file,
+                        fileData: dkAnhKiemTam[i], mimeType: 'image/jpeg', sendToZalo: false, date, machine: `M${m}`, moldId: mold })
+                }).then(x => x.json());
+                if (r && r.fileUrl) item.url = r.fileUrl;
+            } catch (e) { console.warn('Không tải ảnh điều kiện ép lên Drive:', e); }
+        }
+        if (item.url) out.push(item);
+    }
+    return out;
 }
 
 function dkCapNhatDong(inp) {
@@ -1019,6 +1080,18 @@ async function dkLuuKiemTra() {
         rec.theoGoc = `M${ck.mGoc}`; rec.spDauOK = true;
         if (!isNaN(ck.heSo)) { rec.heSo = Math.round(ck.heSo * 10000) / 10000; rec.vitGoc = ck.vitGoc; rec.vitMay = ck.vitMay; }
     }
+    let chkCu = dkLayCheck(date, m, ca, mold), anhCu = ((chkCu && chkCu.anh) || []).filter(Boolean);
+    if (dkAnhKiemTam.length) {
+        let tong = document.getElementById('dkKiemTong');
+        if (tong) tong.innerHTML = `⏳ Đang tải ${dkAnhKiemTam.length} ảnh lên Drive…`;
+        let moi = await dkTaiAnhKiemLen(date, ca, m, mold);
+        if (moi.length < dkAnhKiemTam.length && !confirm(`⚠️ Chỉ tải được ${moi.length}/${dkAnhKiemTam.length} ảnh lên Drive (mạng chậm / lỗi).\nBấm OK để vẫn lưu phiếu (thiếu ảnh), Hủy để thử lưu lại.`)) {
+            if (tong) tong.innerHTML = '';
+            return;
+        }
+        anhCu = anhCu.concat(moi);
+    }
+    if (anhCu.length) rec.anh = anhCu;
     try {
         await db.ref(`${DK_PATH_CHECK}/${date}/M${m}_${ca}/${getSafeFirebaseKey(mold)}`).set(rec);
     } catch (err) {

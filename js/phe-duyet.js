@@ -807,7 +807,8 @@ function pdNoiDungDK(r, mold, m) {
     return `<div class="small mb-1">${r.loai === 'doi_khuon' ? 'Đổi khuôn' : 'Đầu ca'} · QC: <b>${escapeHtml(r.by || '')}</b> · ${r.at ? escapeHtml(new Date(r.at).toLocaleString('vi-VN')) : ''}
         · ${ids.length} thông số đã đo · <b class="${ng.size ? 'text-danger' : 'text-success'}">${ng.size ? ng.size + ' NG' : 'tất cả OK'}</b>${r.theoGoc ? ' · kiểm theo bản gốc ' + escapeHtml(r.theoGoc) : ''}</div>
         <table ${PD_TBL}><thead><tr><th>Thông số</th><th>Chuẩn</th><th>Thực tế</th><th></th></tr></thead><tbody>${dong || '<tr><td colspan="4" class="fst-italic">Không có thông số.</td></tr>'}</tbody></table>
-        ${r.note ? `<div class="small">📝 Ghi chú / xử lý: ${escapeHtml(r.note)}</div>` : ''}`;
+        ${r.note ? `<div class="small">📝 Ghi chú / xử lý: ${escapeHtml(r.note)}</div>` : ''}
+        <div class="small fw-bold mt-2">📷 Ảnh màn hình máy QC chụp</div>${pdAnhHtml((r.anh || []).filter(Boolean).map((a, i) => ({ url: a.url, nhan: 'Màn hình ' + (i + 1) + (a.luc ? ' · ' + new Date(a.luc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '') })))}`;
 }
 // BM-QC-03: các lượt kiểm 2 giờ của ca + xưởng
 async function pdNapNoiDungH2(v, elId) {

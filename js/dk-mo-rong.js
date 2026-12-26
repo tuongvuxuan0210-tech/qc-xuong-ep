@@ -332,6 +332,7 @@ async function dkAiChonAnh(input, cheDo) {
         dkAiBaoTien = t => { tinPhu = t; };
         dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây` + (tinPhu ? ' · ' + tinPhu : '')), 1000);
         let anh = await Promise.all(files.map(dkAnhNen));
+        if (cheDo === 'kiem' && typeof dkGiuAnhKiem === 'function') dkGiuAnhKiem(anh);   // 26/12: giữ ảnh để lưu cùng phiếu
         let kq = await dkAiGoi(anh, dkAiPrompt(cheDo, pids));
         clearInterval(dem);
         let giay = Math.round((Date.now() - t0) / 1000);
