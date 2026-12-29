@@ -23,7 +23,7 @@ const DK_PATH_CHECK = 'qc_dk_ep_check_v1';
 const DK_PATH_NHAC = 'qc_nhac_v1';
 const DK_PATH_KHUON_TAY = 'qc_khuon_tay_v1';   // mã khuôn QC nhập tay khi PM ép nhựa chưa có kế hoạch: <date>/M<m>_<Ngay|Dem> = { mold, by, at }
 // Đổi chuỗi này mỗi lần sửa file -> máy "Hải Tân AI Control" (trang mở liên tục) tự tải lại để chạy code mới (xem qcCauNoiChay)
-const DK_PHIEN_BAN = '2026-12-26a';
+const DK_PHIEN_BAN = '2026-12-29a';
 const DK_PATH_DUNG_MAY = 'qc_dk_dung_may_v1';  // QC tự báo máy đã dừng khi PM ép nhựa CHƯA kịp cập nhật trạng thái: <date>/M<m>_<Ngay|Dem> = { mold, luc, boi }
 let dkKhuonTay = {};
 let dkDungMay = {};
@@ -333,16 +333,28 @@ const DK_RE_CAP = /^(bk|ba|ln|dk|mk|ds)_/;
 // Phát hiện 17/12: 3 bản chuẩn bị đảo (JAZ-PKW4930-T02-01/M10, -T03-01/M7, JAZ-PKW4526-T06-01/M6) – AI đọc ảnh sai.
 const DK_BK_HANG = ['ap', 'td', 'vt'];
 function dkBkGiaTri(map, h, i) { let x = map ? map[`bk_${h}${i}`] : undefined; return dkSo(x && typeof x === 'object' ? x.c : x); }
+// Cấp bắn keo đang dùng (có áp suất > 0, hoặc chưa có áp suất nhưng có tốc độ / vị trí khác 0)
+function dkBkCapDung(map) {
+    return [1, 2, 3, 4].filter(i => {
+        let a = dkBkGiaTri(map, 'ap', i);
+        if (!isNaN(a)) return a > 0;
+        return ['td', 'vt'].some(h => { let v = dkBkGiaTri(map, h, i); return !isNaN(v) && v !== 0; });
+    });
+}
 function dkBkBiDao(map) {
     let dung = [1, 2, 3, 4].map(i => dkBkGiaTri(map, 'ap', i) > 0);
-    return !dung[0] && dung.slice(1).some(Boolean);
+    if (!dung[0] && dung.slice(1).some(Boolean)) return true;
+    // 29/12: trục vít bắn từ vị trí lớn về nhỏ -> vị trí cấp 1 > cấp 2 > … Vị trí TĂNG dần = đã đọc cột "#6 … #1" từ trái sang phải
+    // (vd màn hình #2 = 11.0, #1 = 25.0 bị lưu thành cấp 1 = 11, cấp 2 = 25). Trước đây không bắt được vì cấp 1 vẫn khác 0.
+    let cap = dkBkCapDung(map), vt = cap.map(i => dkBkGiaTri(map, 'vt', i));
+    return cap.length >= 2 && vt.every(v => !isNaN(v)) && vt.every((v, k) => k === 0 || v > vt[k - 1]);
 }
-// Trả về bản sao map với các cấp bắn keo đảo lại (cấp 4->1, 3->2...), bỏ các cấp trống/0 ở cuối
+// Trả về bản sao map với các cấp bắn keo ĐANG DÙNG đảo lại thứ tự rồi dồn về cấp 1, 2… (29/12: trước đây đảo cả 4 ô
+// nên 2 cấp dùng bị dồn xuống cấp 3, 4)
 function dkBkDaoLai(map) {
-    let out = Object.assign({}, map);
+    let out = Object.assign({}, map), cap = dkBkCapDung(map).reverse();
     DK_BK_HANG.forEach(h => {
-        let cu = [1, 2, 3, 4].map(i => map[`bk_${h}${i}`]);
-        cu.reverse();
+        let cu = cap.map(i => map[`bk_${h}${i}`]);
         [1, 2, 3, 4].forEach(i => { delete out[`bk_${h}${i}`]; });
         cu.forEach((v, k) => { if (v !== undefined) out[`bk_${h}${k + 1}`] = v; });
     });

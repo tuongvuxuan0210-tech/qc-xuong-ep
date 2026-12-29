@@ -154,10 +154,11 @@ CÁCH ĐỌC TRANG "Cài nhanh" (Quick set) CỦA HAITIAN – mỗi khối nhậ
 - "CàiNhiệt" = dãy nhiệt độ nòng cài đặt, đọc từ trái sang phải, từ trên xuống dưới: số thứ 1→nh_voi (vòi phun), thứ 2→nh_v1, thứ 3→nh_v2, thứ 4→nh_v3, thứ 5→nh_v4. Cổ phễu và dầu chỉ lấy khi có nhãn rõ.
 - Dòng "MIN: … MAX: …" ở cuối là giới hạn của ô đang chọn – bỏ qua.
 - Ở trang này "dk_*1" nghĩa là dk_ap1 (ÁpL.), dk_td1 (Tđộ), dk_vt1 (Vịtrí); áp dụng tương tự cho mọi khối.
-- Tên/model máy hiện trên màn hình (ví dụ "MA1200GIII") trả về ở trường "model_may".
+- "model_may": CHỈ model MÁY ÉP (dòng máy Haitian, ví dụ "MA1200GIII", "MA2500/1000", "JU5500") nếu màn hình ghi rõ. KHÔNG được lấy tên khuôn / tên chương trình khuôn (vd "4930-T02-01", "JAZ-…", "Q58701-…") cho trường này; không thấy model máy thì để chuỗi rỗng.
+- "ten_khuon": tên khuôn / tên chương trình khuôn (mould data, thường ở thanh tiêu đề hoặc ô "Khuôn"/"Mould"/"模具") đang mở trên màn hình, chép NGUYÊN VĂN; không thấy thì chuỗi rỗng.
 
 Trả về DUY NHẤT một đối tượng JSON, không kèm chữ nào khác:
-{"gia_tri": {"<id>": <số>, ...}, "model_may": "<model máy nếu thấy, hoặc chuỗi rỗng>", "ghi_chu": "<ghi chú ngắn nếu có, hoặc chuỗi rỗng>"}`;
+{"gia_tri": {"<id>": <số>, ...}, "model_may": "<model máy ép nếu thấy, hoặc chuỗi rỗng>", "ten_khuon": "<tên khuôn/chương trình trên màn hình, hoặc chuỗi rỗng>", "ghi_chu": "<ghi chú ngắn nếu có, hoặc chuỗi rỗng>"}`;
 }
 
 const DK_AI_HAN_GIAY = 150; // quá hạn 1 lượt gọi (nới từ 120 lên 150 – ảnh nhiều trang/prompt dài có thể cần hơn)
@@ -201,7 +202,7 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
                     'anthropic-dangerous-direct-browser-access': 'true'
                 },
                 body: JSON.stringify({
-                    model: cfg.model || DK_AI_MODEL.claude, max_tokens: 2500,
+                    model: cfg.model || DK_AI_MODEL.claude, max_tokens: 2500, temperature: 0,   // 29/12: cố định kết quả
                     messages: [{ role: 'user', content: anh.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })).concat([{ type: 'text', text: cauHoi }]) }]
                 })
             });
@@ -235,7 +236,10 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
             for (let lan = 0; lan < (mi === 0 ? 2 : 1) && !text; lan++) {
                 if (lan > 0) { dkAiBaoTien(`Model ${mg} quá tải – thử lại...`); await new Promise(r => setTimeout(r, 3000)); }
                 if (mi > 0 && lan === 0) dkAiBaoTien(`Model chính quá tải – chuyển sang ${mg}...`);
-                let genCfg = { responseMimeType: 'application/json' };
+                // 29/12: KHÔNG đặt temperature trước đây -> mặc định 1.0, cùng 1 ảnh mỗi lần đọc ra số khác nhau.
+                // Đặt temperature 0 + seed cố định (Gemini 3 trở lên Google khuyên giữ temperature mặc định -> chỉ đặt seed).
+                let coDinh = /^gemini-[3-9]/.test(mg) ? { seed: 7 } : { temperature: 0, seed: 7 };
+                let genCfg = Object.assign({ responseMimeType: 'application/json' }, coDinh);
                 // Tắt/giảm chế độ "suy nghĩ" của Gemini – đọc ảnh không cần, mà làm chậm nhiều.
                 // Áp dụng cho model "flash" thường (không áp dụng cho model "lite" – các bản lite đã test thực tế
                 // KHÔNG hỗ trợ trường thinkingConfig, gửi vào sẽ bị Google trả lỗi 400 "invalid argument").
@@ -247,7 +251,7 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
                 // thinkingConfig và trả lỗi 400 -> thử lại NGAY model này 1 lần nữa nhưng bỏ thinkingConfig,
                 // trước khi coi là lỗi thật/chuyển model khác.
                 if (!r.ok && r.status === 400 && genCfg.thinkingConfig) {
-                    ({ r, j } = await goiGemini(mg, { responseMimeType: 'application/json' }));
+                    ({ r, j } = await goiGemini(mg, Object.assign({ responseMimeType: 'application/json' }, coDinh)));
                 }
                 if (r.ok) {
                     text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
@@ -277,34 +281,67 @@ async function dkAiGoiCore(anh, cauHoi, signal, modelGhiDe) {
     // "raw" giữ nguyên đối tượng JSON gốc AI trả về – dùng cho những nơi gọi dkAiGoi() với một
     // prompt có cấu trúc trả về KHÁC với {gia_tri, model_may, ghi_chu} của trang đọc màn hình máy ép
     // (vd. OQC xưởng in đọc tờ báo cáo viết tay, trả về {ngay_kiem, rows: [...], ...} – xem js/tab-in.js).
-    return { giaTri: (kq && kq.gia_tri) || {}, model: String((kq && kq.model_may) || '').trim(), ghiChu: (kq && kq.ghi_chu) || '', raw: kq };
+    let tenKhuon = String((kq && kq.ten_khuon) || '').trim(), model = String((kq && kq.model_may) || '').trim();
+    if (!dkLaModelMay(model, tenKhuon)) model = '';   // 28/12: AI từng lấy tên chương trình khuôn "4930-T02-01" làm model máy
+    return { giaTri: (kq && kq.gia_tri) || {}, model, tenKhuon, ghiChu: (kq && kq.ghi_chu) || '', raw: kq };
 }
 
 // 17/12: soát kết quả AI trước khi điền (sửa trực tiếp giaTri). Trả về danh sách cảnh báo cho QC.
 //  1) Bắn keo đọc NGƯỢC thứ tự cấp (cấp 1 = 0, cấp sau có số) -> tự đảo lại.
 //  2) Chế độ kiểm: số "Bắn keo" trùng hàng ĐÓNG KHUÔN của bản chuẩn (ÁpL #1 #2 #3 ÁpT.) -> AI đọc nhầm khối,
 //     bỏ toàn bộ số bắn keo AI đọc để QC nhập tay (sự cố M10 X2 · JAZ-PKW4930-T02-01 sáng 17/12).
+// Model máy ép hợp lệ: bắt đầu bằng chữ (MA…, JU…, ZE…), có số, không giống mã khuôn (-T02-, Q58701-…), không trùng tên khuôn trên màn hình
+function dkLaModelMay(model, tenKhuon) {
+    let g = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!model || model.length > 30) return false;
+    if (!/^[A-Za-z]{2,}/.test(model) || !/\d/.test(model)) return false;
+    if (/-T\d{2}\b|^Q\d{4}|^JAZ|^H\d{2}-/i.test(model)) return false;
+    if (tenKhuon && g(model) === g(tenKhuon)) return false;
+    return true;
+}
+// Tên chương trình khuôn trên màn hình có khớp mã khuôn đang làm không (so theo cụm chữ số ≥ 3 ký tự)
+function dkTenKhuonKhop(tenKhuon, mold) {
+    let g = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let a = g(tenKhuon), b = g(mold);
+    if (!a || !b) return true;   // không đọc được -> không cảnh báo
+    if (a.includes(b) || b.includes(a)) return true;
+    let cum = s => String(s || '').toUpperCase().split(/[^A-Z0-9]+/).filter(x => x.length >= 3 && /\d/.test(x));
+    let cb = cum(mold);
+    return cum(tenKhuon).some(x => cb.some(y => y === x || (x.length >= 4 && y.includes(x)) || (y.length >= 4 && x.includes(y))));
+}
+function dkMaKhuonDangMo(cheDo) {
+    if (cheDo === 'kiem') return (typeof dkDangKiem !== 'undefined' && dkDangKiem && dkDangKiem.mold) || '';
+    let tay = document.getElementById('dkCMold'), chon = document.getElementById('dkCMoldChon');
+    return (tay && !tay.classList.contains('d-none') && tay.value.trim()) || (chon && chon.value && !/^__/.test(chon.value) ? chon.value : '')
+        || (typeof dkDangSua !== 'undefined' && dkDangSua && dkDangSua.moldId) || '';
+}
 function dkAiKiemLai(gt, cheDo) {
     let cb = [];
     if (!gt || typeof gt !== 'object') return cb;
+    // 29/12: AI chép số BẮN KEO sang BẢO ÁP (bản chuẩn M2/S0016N lưu bảo áp 1 = 115 / 11.9 = đúng số bắn keo #1; màn hình là 40 / 5.0)
+    let baAp = dkSo(gt.ba_ap1), baTd = dkSo(gt.ba_td1);
+    if (!isNaN(baAp) && !isNaN(baTd) && [1, 2, 3, 4].some(i => dkSo(gt['bk_ap' + i]) === baAp && dkSo(gt['bk_td' + i]) === baTd)) {
+        Object.keys(gt).forEach(k => { if (/^ba_/.test(k)) delete gt[k]; });
+        cb.push('AI chép số BẮN KEO sang BẢO ÁP (áp suất + tốc độ bảo áp 1 trùng y hệt 1 cấp bắn keo) → đã bỏ các số bảo áp AI đọc. ' +
+            'Bảo áp là khối hàng 3 bên trái (hàng ÁpL./Tđộ/Tgian, cột #1 ngoài cùng bên phải) – nhập tay.');
+    }
     let coBk = Object.keys(gt).some(k => /^bk_/.test(k));
     if (!coBk) return cb;
-    if (cheDo === 'kiem' && typeof dkDangKiem !== 'undefined' && dkDangKiem && dkDangKiem.ck) {
-        let ts = dkDangKiem.ck.std.ts || {};
-        let c = id => dkSo(ts[id] && ts[id].c);
-        let dkAp = [c('dk_ap1'), c('dk_ap2'), c('dk_ap3'), c('dk_apt')], dkTd = [c('dk_td1'), c('dk_td2'), c('dk_td3'), c('dk_tdt')];
-        let trung = 0, soSanh = 0;
-        [1, 2, 3, 4].forEach((i, k) => {
-            let a = dkSo(gt['bk_ap' + i]), t = dkSo(gt['bk_td' + i]);
-            if (!isNaN(a) && !isNaN(dkAp[k])) { soSanh++; if (a === dkAp[k] && a !== c('bk_ap' + i)) trung++; }
-            if (!isNaN(t) && !isNaN(dkTd[k])) { soSanh++; if (t === dkTd[k] && t !== c('bk_td' + i)) trung++; }
-        });
-        if (trung >= 3) {
-            Object.keys(gt).forEach(k => { if (/^bk_/.test(k)) delete gt[k]; });
-            cb.push('AI đã đọc NHẦM khối "ĐÓNG KHUÔN" (hàng trên cùng màn hình) thành BẮN KEO → đã bỏ các số bắn keo AI đọc. ' +
-                'QC nhập tay Bắn keo theo khối hàng 2 bên trái (cột "#6 … #1", cấp 1 = cột #1 ngoài cùng bên phải).');
-            return cb;
-        }
+    // 28-29/12: AI lấy NHẦM số của khối ĐÓNG KHUÔN / MỞ KHUÔN (hàng trên cùng màn hình) cho BẮN KEO.
+    // Nhận biết: phần lớn số bắn keo AI trả về trùng các số đóng/mở khuôn (đọc cùng lượt, hoặc trong bản chuẩn) mà lại khác chuẩn bắn keo.
+    let ts = (cheDo === 'kiem' && typeof dkDangKiem !== 'undefined' && dkDangKiem && dkDangKiem.ck) ? (dkDangKiem.ck.std.ts || {}) : {};
+    let c = id => dkSo(ts[id] && (typeof ts[id] === 'object' ? ts[id].c : ts[id]));
+    let soKhuon = new Set();
+    Object.keys(gt).forEach(k => { if (/^(dk|mk)_/.test(k)) { let v = dkSo(gt[k]); if (!isNaN(v) && v !== 0) soKhuon.add(v); } });
+    Object.keys(ts).forEach(k => { if (/^(dk|mk)_/.test(k)) { let v = c(k); if (!isNaN(v) && v !== 0) soKhuon.add(v); } });
+    let bkKeys = Object.keys(gt).filter(k => /^bk_(ap|td|vt)\d$/.test(k) && !isNaN(dkSo(gt[k])) && dkSo(gt[k]) !== 0);
+    let trung = bkKeys.filter(k => soKhuon.has(dkSo(gt[k])) && dkSo(gt[k]) !== c(k)).length;
+    if (bkKeys.length >= 3 && trung >= Math.max(3, Math.ceil(bkKeys.length * 0.6))) {
+        Object.keys(gt).forEach(k => { if (/^bk_/.test(k)) delete gt[k]; });
+        cb.boBk = true;
+        cb.push('AI đã đọc NHẦM khối "ĐÓNG KHUÔN / MỞ KHUÔN" (hàng trên cùng màn hình) thành BẮN KEO → đã bỏ các số bắn keo AI đọc. ' +
+            'QC nhập tay Bắn keo theo khối hàng 2 bên trái (cột "#6 … #1", cấp 1 = cột #1 ngoài cùng bên phải).');
+        return cb;
     }
     if (dkBkBiDao(gt)) {
         let truoc = [1, 2, 3, 4].map(i => dkBkGiaTri(gt, 'ap', i));
@@ -316,6 +353,16 @@ function dkAiKiemLai(gt, cheDo) {
     return cb;
 }
 
+// Gộp 2 lượt đọc: giữ ô 2 lượt cùng số; ô chỉ 1 lượt có hoặc 2 lượt khác số -> bỏ (trả về trong lech)
+function dkAiGop(g1, g2) {
+    let gt = {}, lech = [];
+    new Set(Object.keys(g1 || {}).concat(Object.keys(g2 || {}))).forEach(k => {
+        let a = dkSo((g1 || {})[k]), b = dkSo((g2 || {})[k]);
+        if (!isNaN(a) && !isNaN(b) && Math.abs(a - b) < 1e-9) gt[k] = a;
+        else if (!isNaN(a) || !isNaN(b)) lech.push(k);
+    });
+    return { gt, lech };
+}
 async function dkAiChonAnh(input, cheDo) {
     let files = [...(input.files || [])].slice(0, 6);
     input.value = '';
@@ -333,10 +380,55 @@ async function dkAiChonAnh(input, cheDo) {
         dem = setInterval(() => bao(`⏳ AI (${dkAiCfg.loai} · ${dkAiCfg.model || ''}) đang đọc ${files.length} ảnh... ${Math.round((Date.now() - t0) / 1000)} giây` + (tinPhu ? ' · ' + tinPhu : '')), 1000);
         let anh = await Promise.all(files.map(dkAnhNen));
         if (cheDo === 'kiem' && typeof dkGiuAnhKiem === 'function') dkGiuAnhKiem(anh);   // 26/12: giữ ảnh để lưu cùng phiếu
-        let kq = await dkAiGoi(anh, dkAiPrompt(cheDo, pids));
+        // 29/12: đọc 2 lượt song song, chỉ điền ô mà 2 lượt ra CÙNG số; ô lệch để trống cho QC nhập tay
+        let cauHoi = dkAiPrompt(cheDo, pids);
+        let [l1, l2] = await Promise.allSettled([dkAiGoi(anh, cauHoi), dkAiGoi(anh, cauHoi)]);
+        if (l1.status !== 'fulfilled' && l2.status !== 'fulfilled') throw l1.reason || l2.reason;
+        let kq, canhBao = [];
+        if (l1.status === 'fulfilled' && l2.status === 'fulfilled') {
+            let cb1 = dkAiKiemLai(l1.value.giaTri, cheDo), cb2 = dkAiKiemLai(l2.value.giaTri, cheDo);
+            let gop = dkAiGop(l1.value.giaTri, l2.value.giaTri);
+            kq = Object.assign({}, l1.value, { giaTri: gop.gt, model: l1.value.model === l2.value.model ? l1.value.model : '' });
+            canhBao = cb1.concat(cb2.filter(x => !cb1.includes(x)));
+            canhBao.boBk = cb1.boBk && cb2.boBk && !Object.keys(gop.gt).some(k => /^bk_/.test(k));
+            if (gop.lech.length) canhBao.push(`AI đọc 2 lượt ra số KHÁC NHAU ở ${gop.lech.length} ô (${gop.lech.slice(0, 8).map(id => (dkThongSo(id) || {}).ten || id).join(', ')}${gop.lech.length > 8 ? '…' : ''}) → để trống, QC nhập tay theo màn hình máy (hoặc chụp lại rõ hơn).`);
+        } else {
+            kq = l1.status === 'fulfilled' ? l1.value : l2.value;
+            canhBao = dkAiKiemLai(kq.giaTri, cheDo);
+            canhBao.push('Chỉ đọc được 1 lượt (lượt còn lại lỗi mạng / quá tải) – không đối chiếu chéo được, soát kỹ từng ô.');
+        }
         clearInterval(dem);
         let giay = Math.round((Date.now() - t0) / 1000);
-        let canhBao = dkAiKiemLai(kq.giaTri, cheDo);
+        // 28/12: AI lấy nhầm khối ĐÓNG KHUÔN làm BẮN KEO -> tự đọc lại 1 lượt CHỈ khối bắn keo (thay vì bắt QC gõ tay ngay)
+        if (canhBao.boBk) {
+            let bkPids = new Set([...pids].filter(x => /^bk_/.test(x)));
+            if (bkPids.size) {
+                bao('⏳ AI lấy nhầm khối Đóng khuôn – đang đọc lại riêng khối Bắn keo…', '#f59e0b');
+                try {
+                    let kq2 = await dkAiGoi(anh, dkAiPrompt(cheDo, bkPids) + `
+
+LƯỢT ĐỌC LẠI: lượt trước đã lấy NHẦM số của khối ĐÓNG KHUÔN (khối trên cùng bên trái, cột "#1 #2 #3 ÁpT. ÁpC.") cho bắn keo.
+Lần này CHỈ đọc khối BẮN KEO = khối HÀNG THỨ 2 bên trái (biểu tượng trục vít tiến), tiêu đề cột "#6 #5 #4 #3 #2 #1" đánh số TỪ PHẢI SANG TRÁI.
+Bỏ qua hoàn toàn khối trên cùng. Không chắc thì để trống, không trả về số.`);
+                    let gt2 = {};
+                    Object.keys(kq2.giaTri || {}).forEach(k => { if (/^bk_/.test(k)) gt2[k] = kq2.giaTri[k]; });
+                    let cb2 = Object.keys(gt2).length ? dkAiKiemLai(gt2, cheDo) : [];
+                    if (Object.keys(gt2).length && !cb2.boBk) {
+                        Object.assign(kq.giaTri, gt2);
+                        canhBao = canhBao.filter(x => !/NHẦM khối "ĐÓNG KHUÔN"/.test(x)).concat(cb2,
+                            ['AI đã đọc lại riêng khối BẮN KEO (lượt đầu lấy nhầm khối Đóng khuôn) – đối chiếu kỹ các ô Bắn keo với màn hình máy.']);
+                    }
+                } catch (e) { console.warn('Đọc lại bắn keo lỗi:', e); }
+            }
+        }
+        // 28/12: màn hình máy đang mở chương trình của KHUÔN KHÁC -> số đọc được là của khuôn đó, không dùng làm chuẩn / kiểm được
+        let moldMo = dkMaKhuonDangMo(cheDo);
+        let nhacTen = '';
+        if (kq.tenKhuon && moldMo && !dkTenKhuonKhop(kq.tenKhuon, moldMo)) {
+            nhacTen = (`Màn hình máy đang mở chương trình khuôn "${kq.tenKhuon}", KHÁC mã khuôn đang làm "${moldMo}". ` +
+                `Các số AI đọc có thể là cài đặt của khuôn khác: báo kỹ thuật gọi đúng chương trình (hoặc đổi tên chương trình) rồi chụp lại. ` +
+                (cheDo === 'chuan' ? 'Nếu xưởng vẫn dùng chung tên chương trình này cho khuôn đang làm thì bỏ qua.' : 'Đối chiếu kỹ trước khi lưu.'));
+        }
         let n = 0;
         oNhap.forEach(i => {
             let v = dkSo(kq.giaTri[i.dataset.pid]);
@@ -356,6 +448,7 @@ async function dkAiChonAnh(input, cheDo) {
         }
         bao(n ? `✅ AI đã điền ${n} thông số sau ${giay} giây (ô viền vàng) – đối chiếu lại với màn hình máy trước khi lưu.` + (kq.ghiChu ? ' Ghi chú: ' + kq.ghiChu : '')
               : '⚠️ AI không đọc được thông số nào từ ảnh. ' + (kq.ghiChu || 'Chụp lại gần và rõ hơn.'), n ? '#10b981' : '#f59e0b');
+        if (nhacTen) console.info("AI đọc tên chương trình (không cảnh báo – máy hay dùng lại tên chương trình cũ):", nhacTen);
         if (canhBao.length) {
             if (tt) tt.innerHTML += '<br><span style="color:#f59e0b">' + canhBao.map(x => '⚠️ ' + escapeHtml(x)).join('<br>') + '</span>';
             alert(canhBao.map(x => '⚠️ ' + x).join('\n\n'));
